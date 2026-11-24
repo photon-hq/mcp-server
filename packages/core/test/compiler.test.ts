@@ -2439,6 +2439,22 @@ describe("compileRelease", () => {
       ["readOperation", "startOperation", "startSecondOperation"]
     );
     expect(withPublicGetter.privateCapabilities).toEqual([]);
+
+    getter["x-photon-mcp"] = { enabled: false };
+    getter["x-photon-behavior"] = { openWorld: false };
+    expect(compileRelease(input).privateCapabilities).toEqual([
+      expect.objectContaining({
+        annotations: expect.objectContaining({
+          openWorldHint: false,
+          readOnlyHint: true,
+        }),
+        operationId: "readOperation",
+      }),
+    ]);
+    getter["x-photon-behavior"] = { openWorld: "no" };
+    expect(() => compileRelease(input)).toThrowError(
+      "invalid_behavior_extension: x-photon-behavior.openWorld on readOperation must be a boolean"
+    );
   });
 
   it("builds the immutable auth vocabulary from admitted and disabled producer declarations", () => {
