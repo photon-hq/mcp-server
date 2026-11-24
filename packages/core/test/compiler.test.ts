@@ -454,10 +454,26 @@ describe("compileRelease", () => {
     );
   });
 
-  it("normalizes disabled metadata to enabled only", () => {
-    expect(parseMcpExtension({ enabled: false, readOnly: true })).toEqual({
-      enabled: false,
-    });
+  it.each([
+    "destructive",
+    "idempotent",
+    "openWorld",
+    "readOnly",
+  ])("fails on the behavior mark %s in x-photon-mcp, naming the operation and the key", (mark) => {
+    for (const enabled of [undefined, true, false]) {
+      const extension = {
+        ...(enabled === undefined ? {} : { enabled }),
+        [mark]: true,
+      };
+      expect(() =>
+        compileRelease(makeCompileInput({ extension }))
+      ).toThrowError(
+        `invalid_mcp_extension: x-photon-mcp on getProject has "${mark}"; behavior marks belong in x-photon-behavior`
+      );
+    }
+    expect(() =>
+      parseMcpExtension({ [mark]: false }, "POST /widgets")
+    ).toThrowError(`x-photon-mcp on POST /widgets has "${mark}"`);
   });
 
   it("partitions colliding inputs and preserves validation facts", () => {
@@ -1865,15 +1881,162 @@ describe("compileRelease", () => {
     expect(() => compileRelease(makeCompileInput({ operation }))).toThrow();
   });
 
+  const annotationsOf = (
+    method: "delete" | "get" | "head" | "patch" | "post" | "put",
+    behavior?: unknown
+  ) =>
+    capability(
+      compileRelease(
+        makeCompileInput({
+          method,
+          operation:
+            behavior === undefined ? {} : { "x-photon-behavior": behavior },
+        })
+      )
+    ).annotations;
+
+  it.each([
+    [
+      "post",
+      {
+        destructive: false,
+        idempotent: true,
+        openWorld: false,
+        readOnly: false,
+      },
+    ],
+    [
+      "delete",
+      { destructive: true, idempotent: true, openWorld: true, readOnly: false },
+    ],
+    [
+      "get",
+      {
+        destructive: false,
+        idempotent: true,
+        openWorld: false,
+        readOnly: true,
+      },
+    ],
+  ] as const)("maps the x-photon-behavior marks of a %s one to one", (method, behavior) => {
+    expect(annotationsOf(method, behavior)).toEqual({
+      destructiveHint: behavior.destructive,
+      idempotentHint: behavior.idempotent,
+      openWorldHint: behavior.openWorld,
+      readOnlyHint: behavior.readOnly,
+      title: "Get project",
+    });
+  });
+
+  it.each([
+    ["get", true],
+    ["head", true],
+    ["post", false],
+    ["put", false],
+    ["patch", false],
+    ["delete", false],
+  ] as const)("gives an unmarked %s MCP's cautious defaults unless it is a safe method", (method, safe) => {
+    expect(annotationsOf(method)).toEqual({
+      destructiveHint: !safe,
+      idempotentHint: safe,
+      openWorldHint: true,
+      readOnlyHint: safe,
+      title: "Get project",
+    });
+  });
+
+  it.each([
+    [
+      "post",
+      { openWorld: false },
+      {
+        destructive: true,
+        idempotent: false,
+        openWorld: false,
+        readOnly: false,
+      },
+    ],
+    [
+      "post",
+      { readOnly: true },
+      {
+        destructive: false,
+        idempotent: false,
+        openWorld: true,
+        readOnly: true,
+      },
+    ],
+    [
+      "get",
+      { readOnly: false },
+      { destructive: true, idempotent: true, openWorld: true, readOnly: false },
+    ],
+  ] as const)("keeps the default for each mark a %s leaves out of %j", (method, behavior, expected) => {
+    expect(annotationsOf(method, behavior)).toEqual({
+      destructiveHint: expected.destructive,
+      idempotentHint: expected.idempotent,
+      openWorldHint: expected.openWorld,
+      readOnlyHint: expected.readOnly,
+      title: "Get project",
+    });
+  });
+
+  it("ignores a behavior mark it doesn't know", () => {
+    expect(
+      annotationsOf("post", {
+        destructive: false,
+        idempotent: false,
+        openWorld: false,
+        readOnly: false,
+        reversible: true,
+      })
+    ).toEqual({
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+      readOnlyHint: false,
+      title: "Get project",
+    });
+  });
+
+  it.each([
+    [false, "x-photon-behavior on getProject must be an object"],
+    [null, "x-photon-behavior on getProject must be an object"],
+    [[], "x-photon-behavior on getProject must be an object"],
+    [
+      { readOnly: "true" },
+      "x-photon-behavior.readOnly on getProject must be a boolean",
+    ],
+    [
+      { openWorld: null },
+      "x-photon-behavior.openWorld on getProject must be a boolean",
+    ],
+  ])("rejects the malformed x-photon-behavior %j", (behavior, message) => {
+    expect(() => annotationsOf("get", behavior)).toThrowError(
+      `invalid_behavior_extension: ${message}`
+    );
+  });
+
+  it("reads the behavior marks only of the operations it offers", () => {
+    const result = compileRelease(
+      makeCompileInput({
+        extension: { enabled: false },
+        operation: { "x-photon-behavior": "malformed" },
+      })
+    );
+    expect(result.registry).toEqual([]);
+  });
+
   it("derives annotations, permissions, and stable descriptions", () => {
     const result = compileRelease(
       makeCompileInput({
         operation: {
           description: "Returns a project by identifier.",
           summary: "Get project",
-          "x-photon-mcp": {
+          "x-photon-behavior": {
             destructive: false,
             idempotent: true,
+            openWorld: true,
             readOnly: true,
           },
           "x-required-permissions": ["projects:read", "projects:write"],

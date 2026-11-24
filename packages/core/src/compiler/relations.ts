@@ -1,5 +1,9 @@
 import { isMcpOperationAdmitted, parseMcpExtension } from "./extension.js";
-import { operationGetterLink, type PathOperation } from "./schema.js";
+import {
+  operationGetterLink,
+  operationLabel,
+  type PathOperation,
+} from "./schema.js";
 
 // Consumers deliberately schedule these phases separately: compilation checks
 // permissions before admission; snapshots check all admitted routes before links.
@@ -33,7 +37,10 @@ export function admittedOperations(operations: readonly PathOperation[]) {
   // Parse every extension before filtering so malformed excluded metadata fails.
   return operations
     .map((pathOperation) => ({
-      extension: parseMcpExtension(pathOperation.operation["x-photon-mcp"]),
+      extension: parseMcpExtension(
+        pathOperation.operation["x-photon-mcp"],
+        operationLabel(pathOperation)
+      ),
       pathOperation,
     }))
     .filter(({ extension }) => isMcpOperationAdmitted(extension));

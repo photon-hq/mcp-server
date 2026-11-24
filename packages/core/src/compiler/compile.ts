@@ -191,7 +191,7 @@ export function compileRelease(value: unknown): CompiledRelease {
     ),
   }));
   const compiled = analyzed
-    .map(({ operationGetter, extension, pathOperation }) => {
+    .map(({ operationGetter, pathOperation }) => {
       const capability = compileCapability(
         pathOperation,
         aggregate.components,
@@ -203,7 +203,6 @@ export function compileRelease(value: unknown): CompiledRelease {
                   operationGetter,
                   operationPollLimit: input.compilerPolicy.operationPollLimit,
                 },
-          extension,
           pinnedHeaders,
         }
       );
