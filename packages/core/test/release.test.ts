@@ -510,6 +510,10 @@ describe("parseRelease", () => {
     const lifecycle = ["depre", "cated"].join("");
     const closed = closeSchema(
       {
+        dependentRequired: {
+          invoices: ["nextCursor", "nextPageToken"],
+          nextCursor: ["invoices"],
+        },
         properties: {
           invoices: {
             items: { [lifecycle]: true, type: "string" },
@@ -532,6 +536,7 @@ describe("parseRelease", () => {
       "nextPageToken",
     ]);
     expect(closed.required).toEqual(["invoices", "nextPageToken"]);
+    expect(closed.dependentRequired).toEqual({ invoices: ["nextPageToken"] });
     expect(
       (closed.properties as { invoices: { items: object } }).invoices.items
     ).not.toHaveProperty(lifecycle);

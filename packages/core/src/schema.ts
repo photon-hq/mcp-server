@@ -735,18 +735,19 @@ export function openSchema(value: unknown): JsonObject {
   return opened;
 }
 
-/**
- * Closes an admitted schema into a self-contained root-$defs document.
- * A definition prefix is used only when embedding independently closed schemas
- * into a larger advertised document.
- */
+function withoutNames(names: unknown, legacy: ReadonlySet<unknown>): unknown {
+  return Array.isArray(names)
+    ? names.filter((name) => !legacy.has(name))
+    : names;
+}
+
 /**
  * Producers keep a legacy property beside its successor during a migration
- * (ADS-0006). A tool offers only the successor, so the legacy one leaves both
- * `properties` and `required`.
+ * (ADS-0006). A tool offers only the successor, so the legacy one leaves
+ * `properties`, `required` and `dependentRequired`.
  */
 function withoutLegacyProperties(source: JsonObject): JsonObject {
-  const { properties, required } = source;
+  const { properties, required, dependentRequired } = source;
   if (!isObject(properties)) {
     return source;
   }
@@ -763,12 +764,26 @@ function withoutLegacyProperties(source: JsonObject): JsonObject {
     properties: Object.fromEntries(
       Object.entries(properties).filter(([name]) => !legacy.has(name))
     ),
-    ...(Array.isArray(required)
-      ? { required: required.filter((name) => !legacy.has(name)) }
+    ...(required === undefined
+      ? {}
+      : { required: withoutNames(required, legacy) }),
+    ...(isObject(dependentRequired)
+      ? {
+          dependentRequired: Object.fromEntries(
+            Object.entries(dependentRequired).flatMap(([name, targets]) =>
+              legacy.has(name) ? [] : [[name, withoutNames(targets, legacy)]]
+            )
+          ),
+        }
       : {}),
   };
 }
 
+/**
+ * Closes an admitted schema into a self-contained root-$defs document.
+ * A definition prefix is used only when embedding independently closed schemas
+ * into a larger advertised document.
+ */
 export function closeSchema(
   value: unknown,
   components: unknown,

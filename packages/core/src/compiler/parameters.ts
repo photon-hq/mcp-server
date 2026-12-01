@@ -127,6 +127,11 @@ function readParameter(
     return;
   }
   assertParameterSerialization(parameter, location, components);
+  // A required parameter stays even when flagged; only the flag goes.
+  const { [sourceLifecycleKeyword]: _lifecycle, ...schema } = object(
+    parameter.schema,
+    "unsupported_parameter_schema"
+  );
   return {
     group: location === "header" ? "headers" : location,
     kind: "input",
@@ -136,7 +141,7 @@ function readParameter(
       ...(parameter.description === undefined
         ? {}
         : { description: parameter.description }),
-      ...object(parameter.schema, "unsupported_parameter_schema"),
+      ...schema,
     },
   };
 }
