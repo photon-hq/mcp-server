@@ -2,7 +2,8 @@ import { compareUtf8 } from "./utf8.js";
 
 type JsonObject = Record<string, unknown>;
 
-const sourceLifecycleKeyword = ["depre", "cated"].join("");
+/** @internal The OpenAPI flag on a legacy field kept during a migration. */
+export const sourceLifecycleKeyword = ["depre", "cated"].join("");
 const schemaKeywords = new Set([
   "$comment",
   "$defs",
@@ -739,6 +740,35 @@ export function openSchema(value: unknown): JsonObject {
  * A definition prefix is used only when embedding independently closed schemas
  * into a larger advertised document.
  */
+/**
+ * Producers keep a legacy property beside its successor during a migration
+ * (ADS-0006). A tool offers only the successor, so the legacy one leaves both
+ * `properties` and `required`.
+ */
+function withoutLegacyProperties(source: JsonObject): JsonObject {
+  const { properties, required } = source;
+  if (!isObject(properties)) {
+    return source;
+  }
+  const legacy = new Set(
+    Object.entries(properties).flatMap(([name, child]) =>
+      isObject(child) && child[sourceLifecycleKeyword] === true ? [name] : []
+    )
+  );
+  if (legacy.size === 0) {
+    return source;
+  }
+  return {
+    ...source,
+    properties: Object.fromEntries(
+      Object.entries(properties).filter(([name]) => !legacy.has(name))
+    ),
+    ...(Array.isArray(required)
+      ? { required: required.filter((name) => !legacy.has(name)) }
+      : {}),
+  };
+}
+
 export function closeSchema(
   value: unknown,
   components: unknown,
@@ -858,11 +888,13 @@ export function closeSchema(
       fail("nested_schema_definitions");
     }
     const converted = Object.fromEntries(
-      Object.entries(source).flatMap(([key, item]) => {
+      Object.entries(withoutLegacyProperties(source)).flatMap(([key, item]) => {
         // Vendor metadata is opaque, not a validation schema or a reference graph.
+        // The lifecycle flag is an annotation too wherever it is not a property's.
         if (
           key === "discriminator" ||
           key === "example" ||
+          key === sourceLifecycleKeyword ||
           key.startsWith("x-")
         ) {
           return [];

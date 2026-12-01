@@ -107,6 +107,36 @@ describe("compileRelease", () => {
     });
   });
 
+  it("leaves legacy query parameters out of the tool input", () => {
+    const lifecycle = ["depre", "cated"].join("");
+    const result = compileRelease(
+      makeCompileInput({
+        operation: {
+          parameters: [
+            { in: "query", name: "pageToken", schema: { type: "string" } },
+            {
+              in: "query",
+              name: "cursor",
+              [lifecycle]: true,
+              schema: { type: "string" },
+            },
+            {
+              in: "query",
+              name: "limit",
+              schema: { [lifecycle]: true, type: "integer" },
+            },
+          ],
+        },
+      })
+    );
+    const input = capability(result).inputSchema as {
+      properties: Record<string, InputPartition>;
+    };
+    expect(
+      Object.keys(requiredPartition(input.properties, "query").properties)
+    ).toEqual(["pageToken"]);
+  });
+
   it("allows complete operation lists exceeding 200 entries", () => {
     const result = compileRelease(
       makeCompileInput({
