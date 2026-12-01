@@ -2,7 +2,8 @@ import { compareUtf8 } from "./utf8.js";
 
 type JsonObject = Record<string, unknown>;
 
-const sourceLifecycleKeyword = ["depre", "cated"].join("");
+/** @internal The OpenAPI flag on a legacy field kept during a migration. */
+export const sourceLifecycleKeyword = ["depre", "cated"].join("");
 const schemaKeywords = new Set([
   "$comment",
   "$defs",
@@ -734,6 +735,50 @@ export function openSchema(value: unknown): JsonObject {
   return opened;
 }
 
+function withoutNames(names: unknown, legacy: ReadonlySet<unknown>): unknown {
+  return Array.isArray(names)
+    ? names.filter((name) => !legacy.has(name))
+    : names;
+}
+
+/**
+ * Producers keep a legacy property beside its successor during a migration
+ * (ADS-0006). A tool offers only the successor, so the legacy one leaves
+ * `properties`, `required` and `dependentRequired`.
+ */
+function withoutLegacyProperties(source: JsonObject): JsonObject {
+  const { properties, required, dependentRequired } = source;
+  if (!isObject(properties)) {
+    return source;
+  }
+  const legacy = new Set(
+    Object.entries(properties).flatMap(([name, child]) =>
+      isObject(child) && child[sourceLifecycleKeyword] === true ? [name] : []
+    )
+  );
+  if (legacy.size === 0) {
+    return source;
+  }
+  return {
+    ...source,
+    properties: Object.fromEntries(
+      Object.entries(properties).filter(([name]) => !legacy.has(name))
+    ),
+    ...(required === undefined
+      ? {}
+      : { required: withoutNames(required, legacy) }),
+    ...(isObject(dependentRequired)
+      ? {
+          dependentRequired: Object.fromEntries(
+            Object.entries(dependentRequired).flatMap(([name, targets]) =>
+              legacy.has(name) ? [] : [[name, withoutNames(targets, legacy)]]
+            )
+          ),
+        }
+      : {}),
+  };
+}
+
 /**
  * Closes an admitted schema into a self-contained root-$defs document.
  * A definition prefix is used only when embedding independently closed schemas
@@ -858,11 +903,13 @@ export function closeSchema(
       fail("nested_schema_definitions");
     }
     const converted = Object.fromEntries(
-      Object.entries(source).flatMap(([key, item]) => {
+      Object.entries(withoutLegacyProperties(source)).flatMap(([key, item]) => {
         // Vendor metadata is opaque, not a validation schema or a reference graph.
+        // The lifecycle flag is an annotation too wherever it is not a property's.
         if (
           key === "discriminator" ||
           key === "example" ||
+          key === sourceLifecycleKeyword ||
           key.startsWith("x-")
         ) {
           return [];

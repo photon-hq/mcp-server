@@ -521,6 +521,43 @@ describe("parseRelease", () => {
     expect(() => assertClosedSchema(closed)).not.toThrow();
   });
 
+  it("removes legacy properties and drops the lifecycle flag elsewhere", () => {
+    const lifecycle = ["depre", "cated"].join("");
+    const closed = closeSchema(
+      {
+        dependentRequired: {
+          invoices: ["nextCursor", "nextPageToken"],
+          nextCursor: ["invoices"],
+        },
+        properties: {
+          invoices: {
+            items: { [lifecycle]: true, type: "string" },
+            type: "array",
+          },
+          nextCursor: {
+            anyOf: [{ type: "string" }, { type: "null" }],
+            [lifecycle]: true,
+          },
+          nextPageToken: { anyOf: [{ type: "string" }, { type: "null" }] },
+        },
+        required: ["invoices", "nextCursor", "nextPageToken"],
+        type: "object",
+      },
+      undefined
+    );
+
+    expect(Object.keys(closed.properties as object)).toEqual([
+      "invoices",
+      "nextPageToken",
+    ]);
+    expect(closed.required).toEqual(["invoices", "nextPageToken"]);
+    expect(closed.dependentRequired).toEqual({ invoices: ["nextPageToken"] });
+    expect(
+      (closed.properties as { invoices: { items: object } }).invoices.items
+    ).not.toHaveProperty(lifecycle);
+    expect(() => assertClosedSchema(closed)).not.toThrow();
+  });
+
   it("does not discard unknown validation keywords alongside OpenAPI annotations", () => {
     expect(() =>
       closeSchema(
