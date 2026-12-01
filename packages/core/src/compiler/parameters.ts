@@ -2,7 +2,11 @@ import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/valida
 import { reservedHeaderName } from "../headers.js";
 import { pinnedHeaderValue } from "../pinned-headers.js";
 import type { Capability, ReleaseDocuments } from "../release.js";
-import { closeSchema, componentSchema } from "../schema.js";
+import {
+  closeSchema,
+  componentSchema,
+  sourceLifecycleKeyword,
+} from "../schema.js";
 import type { PathOperation } from "./schema.js";
 
 type JsonObject = Record<string, unknown>;
@@ -66,6 +70,22 @@ export function declaredHeaderNames(
   );
 }
 
+/**
+ * An optional parameter kept beside its successor during a migration
+ * (ADS-0006), flagged on the parameter or its schema. A tool offers only the
+ * successor.
+ */
+function isLegacyParameter(parameter: JsonObject): boolean {
+  const { schema } = parameter;
+  return (
+    parameter.required !== true &&
+    (parameter[sourceLifecycleKeyword] === true ||
+      (typeof schema === "object" &&
+        schema !== null &&
+        (schema as JsonObject)[sourceLifecycleKeyword] === true))
+  );
+}
+
 function readParameter(
   value: unknown,
   components: unknown,
@@ -103,7 +123,15 @@ function readParameter(
     }
     return;
   }
+  if (isLegacyParameter(parameter)) {
+    return;
+  }
   assertParameterSerialization(parameter, location, components);
+  // A required parameter stays even when flagged; only the flag goes.
+  const { [sourceLifecycleKeyword]: _lifecycle, ...schema } = object(
+    parameter.schema,
+    "unsupported_parameter_schema"
+  );
   return {
     group: location === "header" ? "headers" : location,
     kind: "input",
@@ -113,7 +141,7 @@ function readParameter(
       ...(parameter.description === undefined
         ? {}
         : { description: parameter.description }),
-      ...object(parameter.schema, "unsupported_parameter_schema"),
+      ...schema,
     },
   };
 }

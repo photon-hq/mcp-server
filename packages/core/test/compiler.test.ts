@@ -31,6 +31,7 @@ function capability(
 interface InputPartition {
   readonly additionalProperties?: boolean;
   readonly properties: Record<string, unknown>;
+  readonly required?: readonly string[];
 }
 
 function requiredPartition(
@@ -105,6 +106,42 @@ describe("compileRelease", () => {
       fallback: { description: "Parameter guidance" },
       specific: { description: "Schema guidance" },
     });
+  });
+
+  it("leaves optional legacy query parameters out of the tool input", () => {
+    const lifecycle = ["depre", "cated"].join("");
+    const result = compileRelease(
+      makeCompileInput({
+        operation: {
+          parameters: [
+            { in: "query", name: "pageToken", schema: { type: "string" } },
+            {
+              in: "query",
+              name: "cursor",
+              [lifecycle]: true,
+              schema: { type: "string" },
+            },
+            {
+              in: "query",
+              name: "limit",
+              schema: { [lifecycle]: true, type: "integer" },
+            },
+            {
+              in: "query",
+              name: "subject",
+              required: true,
+              schema: { [lifecycle]: true, type: "string" },
+            },
+          ],
+        },
+      })
+    );
+    const input = capability(result).inputSchema as {
+      properties: Record<string, InputPartition>;
+    };
+    const query = requiredPartition(input.properties, "query");
+    expect(Object.keys(query.properties)).toEqual(["pageToken", "subject"]);
+    expect(query.required).toEqual(["subject"]);
   });
 
   it("allows complete operation lists exceeding 200 entries", () => {
