@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.photon-hq/mcp",
   "title": "Photon",
-  "description": "Messaging infrastructure for AI agents across iMessage, WhatsApp, Telegram and SMS.",
-  "version": "0.1.16",
+  "description": "Enterprise-ready messaging infrastructure for AI agents across iMessage, WhatsApp, Telegram and SMS.",
+  "version": "0.1.19",
   "websiteUrl": "https://photon.codes/docs/beta/ai-tools/mcp",
   "repository": {
     "url": "https://github.com/photon-hq/mcp-server",
@@ -20,7 +20,7 @@
     {
       "registryType": "npm",
       "identifier": "@photon-ai/mcp",
-      "version": "0.1.16",
+      "version": "0.1.19",
       "transport": {
         "type": "stdio"
       },
