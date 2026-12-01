@@ -482,12 +482,28 @@ describe("compileRelease", () => {
   });
 
   it.each([
-    false,
-    { unknown: true },
-    { enabled: "yes" },
-  ])("rejects malformed extension %#", (extension) => {
+    [false, "x-photon-mcp on getProject must be an object"],
+    [{ unknown: true }, 'x-photon-mcp on getProject has unknown key "unknown"'],
+    [
+      { enabled: "yes" },
+      "x-photon-mcp.enabled on getProject must be a boolean",
+    ],
+  ])("rejects malformed extension %#", (extension, message) => {
     expect(() => compileRelease(makeCompileInput({ extension }))).toThrowError(
-      "invalid_mcp_extension"
+      `invalid_mcp_extension: ${message}`
+    );
+  });
+
+  it("names an operation without an operationId by its method and path", () => {
+    expect(() =>
+      compileRelease(
+        makeCompileInput({
+          extension: { readOnly: true },
+          operation: { operationId: undefined },
+        })
+      )
+    ).toThrowError(
+      'invalid_mcp_extension: x-photon-mcp on GET /projects/{projectId} has "readOnly"'
     );
   });
 

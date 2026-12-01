@@ -89,7 +89,7 @@ describe("restrictToOauthScopes", () => {
           "/v1/account": {
             delete: {
               ...operation(["security:write"]),
-              "x-photon-mcp": { destructive: true },
+              "x-photon-mcp": { enabled: true },
             },
           },
         },
