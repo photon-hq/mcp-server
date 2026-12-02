@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { compileRelease } from "@photon-ai/mcp-core/compiler/compile";
 import { describe, expect, it } from "vitest";
 import { restrictToOauthScopes } from "../src/admission.js";
 
@@ -104,6 +106,36 @@ describe("restrictToOauthScopes", () => {
         },
       },
     });
+  });
+
+  it("fails the catalog refresh on a behavior mark in x-photon-mcp of an operation it excludes", () => {
+    const catalog = (file: string) =>
+      JSON.parse(
+        readFileSync(new URL(`../catalog/${file}`, import.meta.url), "utf8")
+      );
+    const aggregate = catalog("openapi.json");
+    const rotate = Object.values(
+      aggregate.paths as Record<string, Record<string, Record<string, unknown>>>
+    )
+      .flatMap((item) => Object.values(item))
+      .find(
+        (candidate) => candidate.operationId === "rotateWebhookSigningSecret"
+      ) as Record<string, unknown>;
+    rotate["x-photon-mcp"] = { destructive: true, enabled: false };
+
+    expect(() =>
+      compileRelease({
+        aggregate: restrictToOauthScopes(
+          aggregate,
+          catalog("oauth-scopes.json")
+        ).aggregate,
+        aggregateEtag: '"catalog"',
+        compilerPolicy: { operationPollLimit: 3, pinnedHeaders: {} },
+        environment: "production",
+      })
+    ).toThrowError(
+      'invalid_mcp_extension: x-photon-mcp on rotateWebhookSigningSecret has "destructive"; behavior marks belong in x-photon-behavior'
+    );
   });
 
   it("disables operations whose security refuses an API key", () => {

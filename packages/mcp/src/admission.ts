@@ -1,3 +1,5 @@
+import { parseMcpExtension } from "@photon-ai/mcp-core/compiler/extension";
+
 const methods = ["delete", "get", "head", "patch", "post", "put"] as const;
 
 // Operations that return, set or rotate a secret or a verification code. They
@@ -81,6 +83,12 @@ export function restrictToOauthScopes(
         }
         const operation = record(item[method]);
         const operationId = operation.operationId as string;
+        parseMcpExtension(
+          operation["x-photon-mcp"],
+          typeof operationId === "string"
+            ? operationId
+            : `${method.toUpperCase()} ${path}`
+        );
         if (accountKeyOperations.has(operationId)) {
           item[method] = {
             ...operation,
