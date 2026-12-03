@@ -2,6 +2,7 @@
 // OpenAPI document and the scopes OAuth clients can be granted.
 import { mkdir, writeFile } from "node:fs/promises";
 import { readApiVersion } from "./api-version.mjs";
+import { grantableScopeNames } from "./oauth-scopes.mjs";
 
 const origin = "https://api.photon.codes";
 const catalog = new URL("../catalog/", import.meta.url);
@@ -23,21 +24,12 @@ const [openapi, grantable] = await Promise.all([
   fetchJson(`/openapi.json?version=${encodeURIComponent(version)}`),
   fetchJson("/v1/auth/oauth/scopes"),
 ]);
-const { scopes } = grantable;
-if (
-  !Array.isArray(scopes) ||
-  scopes.some((scope) => typeof scope !== "string")
-) {
-  throw new Error("GET /v1/auth/oauth/scopes returned no scope list.");
-}
+const scopes = grantableScopeNames(grantable);
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 await mkdir(catalog, { recursive: true });
 await writeFile(new URL("openapi.json", catalog), json(openapi));
-await writeFile(
-  new URL("oauth-scopes.json", catalog),
-  json([...new Set(scopes)].sort())
-);
+await writeFile(new URL("oauth-scopes.json", catalog), json(scopes));
 console.log(
   `Catalog source refreshed: ${Object.keys(openapi.paths ?? {}).length} paths, ${scopes.length} OAuth scopes.`
 );
