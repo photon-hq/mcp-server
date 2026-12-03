@@ -6,12 +6,19 @@ import {
   InvocationError,
   invokeRegistryTarget,
   isSafePathValue,
+  object,
 } from "../invoke.js";
 import type {
   CapabilityExecutionRequest,
   RuntimeDependencies,
 } from "./index.js";
-import { errorResult, mapResponse, type Result } from "./response.js";
+import {
+  errorResult,
+  mapResponse,
+  type Result,
+  upstreamContractViolation,
+} from "./response.js";
+import { emit, traced } from "./sinks.js";
 
 export type LifecycleDisposition = "cancelled" | "expired" | "rejected";
 
@@ -26,32 +33,6 @@ export type StateDisposition =
     }>;
 
 const stateHash = /^[a-f0-9]{64}$/u;
-
-function emit(
-  dependencies: RuntimeDependencies,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  value?: number
-): void {
-  dependencies.event?.(name, attributes, value);
-}
-
-async function traced<T>(
-  dependencies: RuntimeDependencies,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  callback: () => T | Promise<T>
-): Promise<T> {
-  return dependencies.span
-    ? dependencies.span(name, attributes, callback)
-    : await callback();
-}
-
-function object(value: unknown): Readonly<Record<string, unknown>> {
-  return value !== null && !Array.isArray(value) && typeof value === "object"
-    ? (value as Readonly<Record<string, unknown>>)
-    : {};
-}
 
 export function canonical(value: unknown): unknown {
   if (
@@ -80,6 +61,23 @@ function stateExpired(
   now: number
 ): boolean {
   return typeof state.expiresAt === "number" && state.expiresAt <= now;
+}
+
+// The getter's response answers the source tool, so it must also fit the
+// output schema the source tool advertises.
+function sourceShaped(
+  request: CapabilityExecutionRequest,
+  mapped: Result,
+  output: Readonly<Record<string, unknown>>,
+  response: Response
+): Result {
+  return request.execution.validateOutput(output)
+    ? mapped
+    : upstreamContractViolation(
+        response.status,
+        response.headers.get("content-type"),
+        "output_schema"
+      );
 }
 
 function idempotencyKey(dependencies: RuntimeDependencies): string {
@@ -271,9 +269,10 @@ async function pollOperation(
     };
     emit(dependencies, "photon.mcp.operation.polls", attributes, 1);
     let mapped: Result;
+    let response: Response;
     try {
       // biome-ignore lint/performance/noAwaitInLoops: operation polls are intentionally sequential and bounded.
-      const response = await traced(
+      response = await traced(
         dependencies,
         "photon.operation.poll",
         attributes,
@@ -324,7 +323,7 @@ async function pollOperation(
         "mcp.result":
           operation.state === "cancelled" ? "cancelled" : "terminal",
       });
-      return mapped;
+      return sourceShaped(request, mapped, latest, response);
     }
   }
   emit(dependencies, "photon.mcp.operation.polls", {

@@ -1,15 +1,24 @@
 import {
   type Implementation,
-  McpServer,
+  Server,
   type ServerContext,
 } from "@modelcontextprotocol/server";
+import type { CallParameters, ToolCall } from "./call-parameters.js";
 import {
   type CapabilityProtocolFacts,
   executeCapability,
   type RuntimeDependencies as PolicyDependencies,
+  quietReporting,
+  toolCallsMetric,
 } from "./execution/index.js";
 import type { ExecutionPrincipal } from "./principal.js";
 import type { ActivatedRuntimeRelease } from "./runtime-release.js";
+import {
+  type ServedTool,
+  serveTools,
+  type ToolDefinition,
+  toolTable,
+} from "./tools.js";
 
 export interface RuntimeDependencies {
   readonly auth: ExecutionPrincipal;
@@ -22,7 +31,8 @@ export interface RuntimeDependencies {
   ) => unknown | Promise<unknown>;
 }
 
-type SessionDependencies = Pick<
+/** Dependencies resolved per call, for a server that outlives one request. */
+export type SessionDependencies = Pick<
   RuntimeDependencies,
   "serverInfo" | "verifyRequestState"
 > & {
@@ -58,7 +68,7 @@ function protocolFacts(
 }
 
 function executeRegisteredTool(
-  args: unknown,
+  args: ToolCall,
   context: ServerContext,
   entry: ActivatedRuntimeRelease["registrationPlan"][number],
   release: ActivatedRuntimeRelease,
@@ -82,33 +92,102 @@ function executeRegisteredTool(
   return executeCapability(
     {
       auth: dependencies.auth,
+      callArguments: args.callArguments,
       execution: entry.execution,
-      input: args,
+      input: args.input,
       ...(notifyProgress === undefined ? {} : { notifyProgress }),
       ...(entry.operationGetter === undefined
         ? {}
         : { operationGetter: entry.operationGetter }),
-      protocolFacts: protocolFacts(args, context),
+      protocolFacts: protocolFacts(args.input, context),
       releaseIdentity: release.releaseIdentity,
       signal: context.mcpReq.signal,
+      toolDescription: entry.options.description,
     },
     dependencies.policy
   );
 }
 
+export interface ServerFactoryOptions {
+  /**
+   * Arguments added to every compiled tool; see {@link CallParameters}. A host
+   * tool declares its own. The derived schemas are kept per object, so pass
+   * the same object on every request.
+   */
+  readonly callParameters?: CallParameters;
+  /**
+   * Tools served next to the release's, in the same tools/list and
+   * tools/call. A name the release already uses throws.
+   */
+  readonly tools?: readonly ToolDefinition[];
+}
+
+/**
+ * Builds the protocol server for one request or session. It serves exactly
+ * the release's tools and `options.tools`; it has no API to register more.
+ */
 export function createServerFactory(
   release: ActivatedRuntimeRelease,
-  dependencies: RuntimeDependencies | SessionDependencies
-): () => McpServer {
+  dependencies: RuntimeDependencies | SessionDependencies,
+  options: ServerFactoryOptions = {}
+): () => Server {
+  const { callParameters } = options;
+  // Dependencies enter here, once per request, with reporting that cannot
+  // change a result; the dispatcher and the compiled tool share them.
+  const quiet = (found: RuntimeDependencies): RuntimeDependencies => ({
+    ...found,
+    policy: quietReporting(found.policy),
+  });
+  let resolve: (context: ServerContext) => RuntimeDependencies;
+  if ("forRequest" in dependencies) {
+    const { forRequest } = dependencies;
+    const resolved = new WeakMap<ServerContext, RuntimeDependencies>();
+    resolve = (context) => {
+      let found = resolved.get(context);
+      if (found === undefined) {
+        found = quiet(forRequest(context));
+        resolved.set(context, found);
+      }
+      return found;
+    };
+  } else {
+    const found = quiet(dependencies);
+    resolve = () => found;
+  }
+  const table = toolTable([
+    ...release.registrationPlan.map(
+      (entry): ServedTool => ({
+        capability: entry.execution.capability,
+        definition: {
+          annotations: entry.options.annotations,
+          ...(callParameters === undefined ? {} : { callParameters }),
+          description: entry.options.description,
+          handler: (call, context) =>
+            executeRegisteredTool(
+              call,
+              context,
+              entry,
+              release,
+              resolve(context)
+            ),
+          inputSchema: entry.options.inputSchema,
+          name: entry.name,
+          ...(entry.options.title === undefined
+            ? {}
+            : { title: entry.options.title }),
+        },
+        outputSchema: entry.options.outputSchema,
+      })
+    ),
+    ...(options.tools ?? []).map((definition): ServedTool => ({ definition })),
+  ]);
+  const callPolicy = (context: ServerContext) => resolve(context).policy;
   return () => {
     const verifyOfficialRequestState = async (
       state: string,
       context: ServerContext
     ): Promise<unknown> => {
-      const current =
-        "forRequest" in dependencies
-          ? dependencies.forRequest(context)
-          : dependencies;
+      const current = resolve(context);
       try {
         const verify = () => dependencies.verifyRequestState(state, context);
         return current.policy.span
@@ -116,7 +195,7 @@ export function createServerFactory(
           : await verify();
       } catch {
         current.policy.event?.(
-          "photon.mcp.tool.calls",
+          toolCallsMetric,
           { "mcp.result": "rejected" },
           1
         );
@@ -128,26 +207,16 @@ export function createServerFactory(
         throw new Error("invalid_request_state");
       }
     };
-    const server = new McpServer(dependencies.serverInfo, {
+    // The low-level Server, because the table owns tools/list and tools/call:
+    // McpServer's registerTool would fight it for those handlers.
+    const server = new Server(dependencies.serverInfo, {
       cacheHints: {
         "tools/list": { cacheScope: "public", ttlMs: 300_000 },
       },
       jsonSchemaValidator: release.validator,
       requestState: { verify: verifyOfficialRequestState },
     });
-    for (const entry of release.registrationPlan) {
-      server.registerTool(entry.name, entry.options, (args, context) =>
-        executeRegisteredTool(
-          args,
-          context,
-          entry,
-          release,
-          "forRequest" in dependencies
-            ? dependencies.forRequest(context)
-            : dependencies
-        )
-      );
-    }
+    serveTools(server, table, callPolicy);
     return server;
   };
 }

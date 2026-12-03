@@ -8,8 +8,8 @@ import {
   CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
   createMcpHandler,
-  type McpServer,
   PROTOCOL_VERSION_META_KEY,
+  type Server,
 } from "@modelcontextprotocol/server";
 import { compileRelease } from "@photon-ai/mcp-core/compiler/compile";
 import { writeRuntimeModule } from "@photon-ai/mcp-core/compiler/release-artifacts/index";
@@ -76,7 +76,7 @@ async function fixtureRelease() {
 }
 
 async function call(
-  factory: () => McpServer,
+  factory: () => Server,
   method: string,
   params: Record<string, unknown> = {}
 ): Promise<Record<string, unknown>> {
@@ -114,7 +114,7 @@ async function call(
 // The SDK client hosts such as OpenClaw embed. It validates any
 // structuredContent against the tool's outputSchema, even on an isError result,
 // and rejects the whole result when it does not match.
-async function sdkClient(factory: () => McpServer): Promise<Client> {
+async function sdkClient(factory: () => Server): Promise<Client> {
   const [clientTransport, serverTransport] =
     InMemoryTransport.createLinkedPair();
   await factory().connect(serverTransport);

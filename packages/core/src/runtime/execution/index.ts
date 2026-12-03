@@ -2,7 +2,13 @@ import type {
   CallToolResult,
   InputRequiredResult,
 } from "@modelcontextprotocol/server";
-import { type InvocationDependencies, InvocationError } from "../invoke.js";
+import type { Capability } from "../../release.js";
+import type { CallArguments } from "../call-parameters.js";
+import {
+  type InvocationDependencies,
+  InvocationError,
+  object,
+} from "../invoke.js";
 import type { ExecutionPrincipal } from "../principal.js";
 import type { ActivatedRuntimeRelease } from "../runtime-release.js";
 import type {
@@ -16,6 +22,7 @@ import {
   type Result,
   upstreamContractViolation,
 } from "./response.js";
+import { emit, traced } from "./sinks.js";
 import {
   canonical,
   invokeAndContinue,
@@ -38,26 +45,6 @@ export interface RuntimeDependencies extends InvocationDependencies {
   }>;
 }
 
-function emit(
-  dependencies: RuntimeDependencies,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  value?: number
-): void {
-  dependencies.event?.(name, attributes, value);
-}
-
-async function traced<T>(
-  dependencies: RuntimeDependencies,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  callback: () => T | Promise<T>
-): Promise<T> {
-  return dependencies.span
-    ? dependencies.span(name, attributes, callback)
-    : await callback();
-}
-
 export interface CapabilityProtocolFacts {
   readonly continuation?: string;
   readonly sdkRequestState?: unknown;
@@ -65,6 +52,8 @@ export interface CapabilityProtocolFacts {
 
 export interface CapabilityExecutionRequest {
   readonly auth: ExecutionPrincipal;
+  /** Reaches observers only; never the operation or its continuation. */
+  readonly callArguments: CallArguments;
   readonly execution: ActivatedRuntimeRelease["registrationPlan"][number]["execution"];
   readonly input: unknown;
   readonly notifyProgress?: (
@@ -78,6 +67,8 @@ export interface CapabilityExecutionRequest {
   readonly protocolFacts: CapabilityProtocolFacts;
   readonly releaseIdentity: string;
   readonly signal: AbortSignal;
+  /** Reaches observers only, as tools/list shows it. */
+  readonly toolDescription: string;
 }
 
 type PolicyExecution = Readonly<{
@@ -87,12 +78,6 @@ type PolicyExecution = Readonly<{
 
 const encoder = new TextEncoder();
 const totalExecutionMilliseconds = 30_000;
-
-function object(value: unknown): Readonly<Record<string, unknown>> {
-  return value !== null && !Array.isArray(value) && typeof value === "object"
-    ? (value as Readonly<Record<string, unknown>>)
-    : {};
-}
 
 function originalInput(input: unknown): unknown {
   if (input === null || Array.isArray(input) || typeof input !== "object") {
@@ -189,7 +174,21 @@ export function toolErrorCode(outcome: Result): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-function notify(
+/**
+ * The HTTP status an error result reports: an upstream problem's `status`, or
+ * the `upstreamStatus` of a response that broke the contract.
+ */
+export function toolErrorStatus(outcome: Result): number | undefined {
+  if (outcome.isError !== true) {
+    return;
+  }
+  const { status, upstreamStatus } = object(outcome.structuredContent);
+  const value = status ?? upstreamStatus;
+  return typeof value === "number" ? value : undefined;
+}
+
+/** @internal Hands an event to an observer; an observer failure is ignored. */
+export function notify(
   observe: ToolObserver | undefined,
   event: RuntimeToolEvent
 ): void {
@@ -204,11 +203,73 @@ function notify(
   }
 }
 
+function quietly<A extends unknown[]>(
+  sink: (...args: A) => unknown
+): (...args: A) => void {
+  return (...args) => {
+    try {
+      const pending = sink(...args);
+      if (pending instanceof Promise) {
+        pending.catch(() => undefined);
+      }
+    } catch {
+      // A sink failure loses one report and nothing else.
+    }
+  };
+}
+
+// A span that fails runs or keeps its callback exactly once: when the sink
+// throws before the callback starts, the callback runs unspanned; when it
+// throws after, the callback's own result or error stands.
+function quietSpan(
+  span: NonNullable<RuntimeDependencies["span"]>
+): NonNullable<RuntimeDependencies["span"]> {
+  return async <T>(
+    name: string,
+    attributes: Readonly<Record<string, unknown>>,
+    callback: () => T | Promise<T>
+  ): Promise<T> => {
+    let running: Promise<T> | undefined;
+    const run = () => {
+      running ??= Promise.resolve().then(callback);
+      return running;
+    };
+    try {
+      return await span(name, attributes, run);
+    } catch {
+      return await run();
+    }
+  };
+}
+
+/**
+ * @internal The same dependencies, with sinks that never throw, so that
+ * reporting never changes a call's result: `event`, `log`, `observe`,
+ * `record` and `span`.
+ */
+export function quietReporting(
+  dependencies: RuntimeDependencies
+): RuntimeDependencies {
+  const { event, log, observe, record, span } = dependencies;
+  return {
+    ...dependencies,
+    ...(event === undefined ? {} : { event: quietly(event) }),
+    ...(log === undefined ? {} : { log: quietly(log) }),
+    ...(observe === undefined ? {} : { observe: quietly(observe) }),
+    record: quietly(record),
+    ...(span === undefined ? {} : { span: quietSpan(span) }),
+  };
+}
+
+/** @internal The runtime metric that counts tool calls by result. */
+export const toolCallsMetric = "photon.mcp.tool.calls";
+
 // MCP clients validate any structuredContent against the tool's outputSchema,
 // even on an isError result, and reject the whole result when it does not
-// match. Every tool result leaves through executeCapability, so no error takes
-// structuredContent along; its text content carries the same sanitized fields.
-function clientResult(outcome: Result): Result {
+// match. No error result takes structuredContent to the client: its text
+// content carries the same sanitized fields, and observers keep the code.
+/** @internal The result a client receives for an outcome. */
+export function clientResult(outcome: Result): Result {
   if (outcome.isError !== true || !("structuredContent" in outcome)) {
     return outcome;
   }
@@ -216,67 +277,130 @@ function clientResult(outcome: Result): Result {
   return result as Result;
 }
 
-export async function executeCapability(
-  request: CapabilityExecutionRequest,
-  dependencies: RuntimeDependencies
-): Promise<CallToolResult | InputRequiredResult> {
+/** @internal What reporting one tool call needs. */
+export type CallReporting = Pick<
+  RuntimeDependencies,
+  "event" | "log" | "now" | "observe" | "record" | "span"
+>;
+
+/** @internal One tool call, as its reports name it. */
+export interface ObservedCall {
+  /** Span attributes beyond the tool name. */
+  readonly attributes?: Readonly<Record<string, unknown>>;
+  readonly callArguments: CallArguments;
+  readonly capability?: Capability;
+  readonly input: unknown;
+  readonly signal: AbortSignal;
+  readonly toolDescription: string;
+  readonly toolName: string;
+}
+
+/**
+ * @internal Reports how a call that ran ended: a duration record, exactly one
+ * `completed` event and a log line.
+ */
+export function reportCompleted(
+  call: Omit<ObservedCall, "attributes" | "signal">,
+  dependencies: CallReporting,
+  ended: Readonly<{ disposition?: LifecycleDisposition; outcome: Result }>,
+  durationMs: number
+): void {
+  const { callArguments, input, toolDescription, toolName } = call;
+  const { outcome } = ended;
+  const result = toolOutcomeName(outcome, ended.disposition);
+  dependencies.record({ durationMs, name: toolName, result });
+  notify(dependencies.observe, {
+    callArguments,
+    ...(call.capability === undefined ? {} : { capability: call.capability }),
+    durationMs,
+    input,
+    kind: "completed",
+    outcome,
+    result,
+    toolDescription,
+    toolName,
+  });
+  const errorType = toolErrorCode(outcome);
+  dependencies.log?.("photon.mcp.tool.event", {
+    ...(errorType === undefined ? {} : { "error.type": errorType }),
+    "mcp.result": result,
+    "mcp.tool.name": toolName,
+  });
+}
+
+/**
+ * @internal Runs one tool call and reports how it ended: a span, a duration
+ * record, exactly one terminal event and a log line. A cancelled call reports
+ * `aborted` and rethrows.
+ */
+export async function observeCall(
+  call: ObservedCall,
+  dependencies: CallReporting,
+  run: () => Promise<
+    Readonly<{ disposition?: LifecycleDisposition; outcome: Result }>
+  >
+): Promise<Result> {
+  const { callArguments, input, signal, toolDescription, toolName } = call;
   const startedAt = dependencies.now();
-  const attributes = {
-    "http.request.method": request.execution.capability.method,
-    "http.route": request.execution.capability.pathTemplate,
-    "mcp.release.version": request.releaseIdentity,
-    "mcp.tool.name": request.execution.capability.operationId,
-  };
-  let execution: PolicyExecution;
+  const elapsed = () => Math.max(0, dependencies.now() - startedAt);
+  let ended: Awaited<ReturnType<typeof run>>;
   try {
-    execution = await traced(dependencies, "mcp.tool.call", attributes, () =>
-      executeCapabilityInner(request, dependencies)
+    ended = await traced(
+      dependencies,
+      "mcp.tool.call",
+      { ...call.attributes, "mcp.tool.name": toolName },
+      run
     );
-    request.signal.throwIfAborted();
+    signal.throwIfAborted();
   } catch (error) {
-    if (request.signal.aborted) {
-      const durationMs = Math.max(0, dependencies.now() - startedAt);
-      dependencies.record({
-        durationMs,
-        name: request.execution.capability.operationId,
-        result: "cancelled",
-      });
+    if (signal.aborted) {
+      const durationMs = elapsed();
+      dependencies.record({ durationMs, name: toolName, result: "cancelled" });
       notify(dependencies.observe, {
-        capability: request.execution.capability,
+        callArguments,
+        ...(call.capability === undefined
+          ? {}
+          : { capability: call.capability }),
         durationMs,
-        input: request.input,
+        input,
         kind: "aborted",
+        toolDescription,
+        toolName,
       });
       dependencies.log?.("photon.mcp.tool.event", {
         "mcp.result": "cancelled",
-        "mcp.tool.name": request.execution.capability.operationId,
+        "mcp.tool.name": toolName,
       });
     }
     throw error;
   }
-  const { outcome } = execution;
-  const outcomeName = toolOutcomeName(outcome, execution.disposition);
-  const durationMs = Math.max(0, dependencies.now() - startedAt);
-  dependencies.record({
-    durationMs,
-    name: request.execution.capability.operationId,
-    result: outcomeName,
-  });
-  const errorType = toolErrorCode(outcome);
-  notify(dependencies.observe, {
-    capability: request.execution.capability,
-    durationMs,
-    input: request.input,
-    kind: "completed",
-    outcome,
-    result: outcomeName,
-  });
-  dependencies.log?.("photon.mcp.tool.event", {
-    ...(errorType === undefined ? {} : { "error.type": errorType }),
-    "mcp.result": outcomeName,
-    "mcp.tool.name": request.execution.capability.operationId,
-  });
-  if (errorType === "upstream_contract_violation") {
+  reportCompleted(call, dependencies, ended, elapsed());
+  return ended.outcome;
+}
+
+export async function executeCapability(
+  request: CapabilityExecutionRequest,
+  dependencies: RuntimeDependencies
+): Promise<CallToolResult | InputRequiredResult> {
+  const { capability } = request.execution;
+  const outcome = await observeCall(
+    {
+      attributes: {
+        "http.request.method": capability.method,
+        "http.route": capability.pathTemplate,
+        "mcp.release.version": request.releaseIdentity,
+      },
+      callArguments: request.callArguments,
+      capability,
+      input: request.input,
+      signal: request.signal,
+      toolDescription: request.toolDescription,
+      toolName: capability.operationId,
+    },
+    dependencies,
+    () => executeCapabilityInner(request, dependencies)
+  );
+  if (toolErrorCode(outcome) === "upstream_contract_violation") {
     emit(
       dependencies,
       "photon.mcp.contract.violations",

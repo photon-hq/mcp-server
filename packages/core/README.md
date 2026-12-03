@@ -10,9 +10,11 @@ server at `https://mcp.photon.codes/mcp`.
   bundle, and emits the runtime module a server embeds.
 - `runtime/runtime-release`: activates an embedded release after checking its
   checksum.
-- `runtime/server`: registers the release's tools on an MCP server and executes
+- `runtime/server`: builds the protocol server that serves the release's tools,
+  plus any host tools (`runtime/tools`), from one tool table, and executes
   them: argument and response validation, retries with idempotency keys, and
-  polling of asynchronous operations with encrypted continuations.
+  polling of asynchronous operations with encrypted continuations. Hosts
+  observe every call through `runtime/telemetry`'s events, one per call.
 
 The host supplies the principal, the upstream origin and `fetch`, the
 request-state keys and telemetry, so the core holds no credentials and makes no
