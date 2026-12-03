@@ -6,6 +6,7 @@ import {
   executeCapability,
   type RuntimeDependencies,
   toolErrorCode,
+  toolErrorStatus,
 } from "../src/runtime/execution/index.js";
 import type { ExecutionPrincipal } from "../src/runtime/principal.js";
 import { activateRuntimeRelease } from "../src/runtime/runtime-release.js";
@@ -149,11 +150,13 @@ function dependencies(
 function request(value: unknown) {
   return {
     auth,
+    callArguments: {},
     execution: executionFor(projectCapability),
     input: { path: { projectId: value } },
     protocolFacts: {},
     releaseIdentity: "release-1",
     signal: new AbortController().signal,
+    toolDescription: "Run the operation.",
   };
 }
 
@@ -788,11 +791,13 @@ describe("capability execution lifecycle and responses", () => {
       const result = await executeCapability(
         {
           auth,
+          callArguments: {},
           execution: caseExecution,
           input: { path: { key: "alpha" } },
           protocolFacts: {},
           releaseIdentity: "release-1",
           signal: new AbortController().signal,
+          toolDescription: "Run the operation.",
         } as CapabilityExecutionRequest,
         dependency
       );
@@ -919,9 +924,12 @@ describe("capability execution lifecycle and responses", () => {
       })
     );
     const event = seen.mock.calls[0]?.[0];
-    expect(event?.kind === "completed" && toolErrorCode(event.outcome)).toBe(
-      "upstream_contract_violation"
-    );
+    expect(
+      event?.kind === "completed" && [
+        toolErrorCode(event.outcome),
+        toolErrorStatus(event.outcome),
+      ]
+    ).toEqual(["upstream_contract_violation", 204]);
   });
 
   it("observes an in-flight abort once and rethrows the abort reason", async () => {
@@ -936,16 +944,22 @@ describe("capability execution lifecycle and responses", () => {
       },
       { observe }
     );
-    const execution = request("project-1");
+    const execution = {
+      ...request("project-1"),
+      callArguments: { context: "check a project" },
+    };
 
     await expect(
       executeCapability({ ...execution, signal: controller.signal }, dependency)
     ).rejects.toBe(reason);
     expect(observe).toHaveBeenCalledExactlyOnceWith({
+      callArguments: { context: "check a project" },
       capability: projectCapability,
       durationMs: 0,
       input: execution.input,
       kind: "aborted",
+      toolDescription: "Run the operation.",
+      toolName: projectCapability.operationId,
     });
   });
 
@@ -1865,12 +1879,14 @@ function policyRequest(
 ): CapabilityExecutionRequest {
   return {
     auth: policyAuth,
+    callArguments: {},
     execution: executionFor(capability),
     input: { path: { itemId: "item-1" } },
     protocolFacts: {},
 
     releaseIdentity: "release-1",
     signal: new AbortController().signal,
+    toolDescription: "Run the operation.",
     ...overrides,
   };
 }
@@ -1922,6 +1938,42 @@ describe("mutation policy", () => {
       ["POST", "v1"],
       ["GET", "v2"],
     ]);
+  });
+
+  it("rejects a terminal poll result that does not fit the source tool's output", async () => {
+    const operation = { operationId: "operation-1", projectId: "project-1" };
+    const { dependency } = policyDependencies(false, {
+      fetchUpstream: (upstream) =>
+        Promise.resolve(
+          upstream.method === "POST"
+            ? Response.json({ ...operation, state: "running" }, { status: 202 })
+            : Response.json({ ...operation, state: "succeeded" })
+        ),
+    });
+    const source = executionFor(idempotentAsyncCapability);
+    const outcome = await executeCapability(
+      {
+        ...request("project-1"),
+        execution: {
+          ...source,
+          // Accepts the 202 that starts the operation, not the getter's 200.
+          validateOutput: (value) =>
+            (value as { status?: unknown }).status === 202,
+        },
+        operationGetter: executionFor(operationGetter),
+      },
+      dependency
+    );
+    expect(outcome).toMatchObject({
+      content: [
+        {
+          text: expect.stringContaining(
+            '"code":"upstream_contract_violation","responseType":"application/json","stage":"output_schema","upstreamStatus":200'
+          ),
+        },
+      ],
+      isError: true,
+    });
   });
 
   it.each([
