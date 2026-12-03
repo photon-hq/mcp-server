@@ -11,7 +11,12 @@ import type {
   CapabilityExecutionRequest,
   RuntimeDependencies,
 } from "./index.js";
-import { errorResult, mapResponse, type Result } from "./response.js";
+import {
+  errorResult,
+  mapResponse,
+  type Result,
+  upstreamContractViolation,
+} from "./response.js";
 
 export type LifecycleDisposition = "cancelled" | "expired" | "rejected";
 
@@ -80,6 +85,23 @@ function stateExpired(
   now: number
 ): boolean {
   return typeof state.expiresAt === "number" && state.expiresAt <= now;
+}
+
+// The getter's response answers the source tool, so it must also fit the
+// output schema the source tool advertises.
+function sourceShaped(
+  request: CapabilityExecutionRequest,
+  mapped: Result,
+  output: Readonly<Record<string, unknown>>,
+  response: Response
+): Result {
+  return request.execution.validateOutput(output)
+    ? mapped
+    : upstreamContractViolation(
+        response.status,
+        response.headers.get("content-type"),
+        "output_schema"
+      );
 }
 
 function idempotencyKey(dependencies: RuntimeDependencies): string {
@@ -271,9 +293,10 @@ async function pollOperation(
     };
     emit(dependencies, "photon.mcp.operation.polls", attributes, 1);
     let mapped: Result;
+    let response: Response;
     try {
       // biome-ignore lint/performance/noAwaitInLoops: operation polls are intentionally sequential and bounded.
-      const response = await traced(
+      response = await traced(
         dependencies,
         "photon.operation.poll",
         attributes,
@@ -324,7 +347,7 @@ async function pollOperation(
         "mcp.result":
           operation.state === "cancelled" ? "cancelled" : "terminal",
       });
-      return mapped;
+      return sourceShaped(request, mapped, latest, response);
     }
   }
   emit(dependencies, "photon.mcp.operation.polls", {

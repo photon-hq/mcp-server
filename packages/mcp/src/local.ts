@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { Server } from "@modelcontextprotocol/server";
 import { createRequestStateCodec } from "@photon-ai/mcp-core/runtime/request-state";
 import type { ActivatedRuntimeRelease } from "@photon-ai/mcp-core/runtime/runtime-release";
 import { createServerFactory } from "@photon-ai/mcp-core/runtime/server";
@@ -51,7 +51,7 @@ function authenticatedFetch(
 
 export async function createLocalServerFactory(
   input: LocalServerInput
-): Promise<() => McpServer> {
+): Promise<() => Server> {
   // State lives only as long as this process, so a fresh key per run is enough.
   const stateCodec = createRequestStateCodec({
     audience: `photon-mcp-local:${input.config.apiUrl}`,

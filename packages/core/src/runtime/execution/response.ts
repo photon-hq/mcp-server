@@ -37,7 +37,7 @@ function object(value: unknown): Readonly<Record<string, unknown>> {
 }
 
 // Inside the runtime an error keeps its sanitized fields in structuredContent,
-// where telemetry reads the code. executeCapability drops it before the result
+// where telemetry reads the code. clientResult drops it before the result
 // reaches a client; the text content carries the same fields for the agent.
 function errorContent(
   summary: string,
