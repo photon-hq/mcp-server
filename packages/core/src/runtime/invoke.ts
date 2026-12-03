@@ -48,7 +48,8 @@ export interface InvocationDependencies {
   readonly upstreamUrl: UpstreamUrl;
 }
 
-function object(value: unknown): Readonly<Record<string, unknown>> {
+/** @internal A value as a record, or an empty one when it is not an object. */
+export function object(value: unknown): Readonly<Record<string, unknown>> {
   return value !== null && !Array.isArray(value) && typeof value === "object"
     ? (value as Readonly<Record<string, unknown>>)
     : {};

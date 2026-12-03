@@ -6,6 +6,7 @@ import {
   InvocationError,
   invokeRegistryTarget,
   isSafePathValue,
+  object,
 } from "../invoke.js";
 import type {
   CapabilityExecutionRequest,
@@ -17,6 +18,7 @@ import {
   type Result,
   upstreamContractViolation,
 } from "./response.js";
+import { emit, traced } from "./sinks.js";
 
 export type LifecycleDisposition = "cancelled" | "expired" | "rejected";
 
@@ -31,32 +33,6 @@ export type StateDisposition =
     }>;
 
 const stateHash = /^[a-f0-9]{64}$/u;
-
-function emit(
-  dependencies: RuntimeDependencies,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  value?: number
-): void {
-  dependencies.event?.(name, attributes, value);
-}
-
-async function traced<T>(
-  dependencies: RuntimeDependencies,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  callback: () => T | Promise<T>
-): Promise<T> {
-  return dependencies.span
-    ? dependencies.span(name, attributes, callback)
-    : await callback();
-}
-
-function object(value: unknown): Readonly<Record<string, unknown>> {
-  return value !== null && !Array.isArray(value) && typeof value === "object"
-    ? (value as Readonly<Record<string, unknown>>)
-    : {};
-}
 
 export function canonical(value: unknown): unknown {
   if (

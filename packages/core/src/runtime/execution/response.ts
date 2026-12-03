@@ -3,7 +3,7 @@ import type {
   InputRequiredResult,
 } from "@modelcontextprotocol/server";
 import { normalizeJsonMediaType } from "../../release.js";
-import { InvocationError } from "../invoke.js";
+import { InvocationError, object } from "../invoke.js";
 import type { ActivatedRuntimeRelease } from "../runtime-release.js";
 
 export type Result = CallToolResult | InputRequiredResult;
@@ -29,12 +29,6 @@ const specialHostnameSuffixes = [
   "localhost",
   "test",
 ] as const;
-
-function object(value: unknown): Readonly<Record<string, unknown>> {
-  return value !== null && !Array.isArray(value) && typeof value === "object"
-    ? (value as Readonly<Record<string, unknown>>)
-    : {};
-}
 
 // Inside the runtime an error keeps its sanitized fields in structuredContent,
 // where telemetry reads the code. clientResult drops it before the result

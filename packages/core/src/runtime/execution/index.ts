@@ -4,7 +4,11 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { Capability } from "../../release.js";
 import type { CallArguments } from "../call-parameters.js";
-import { type InvocationDependencies, InvocationError } from "../invoke.js";
+import {
+  type InvocationDependencies,
+  InvocationError,
+  object,
+} from "../invoke.js";
 import type { ExecutionPrincipal } from "../principal.js";
 import type { ActivatedRuntimeRelease } from "../runtime-release.js";
 import type {
@@ -18,6 +22,7 @@ import {
   type Result,
   upstreamContractViolation,
 } from "./response.js";
+import { emit, traced } from "./sinks.js";
 import {
   canonical,
   invokeAndContinue,
@@ -38,26 +43,6 @@ export interface RuntimeDependencies extends InvocationDependencies {
     mint: (value: Readonly<Record<string, unknown>>) => Promise<string>;
     verify: (value: string) => Promise<Readonly<Record<string, unknown>>>;
   }>;
-}
-
-function emit(
-  dependencies: RuntimeDependencies,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  value?: number
-): void {
-  dependencies.event?.(name, attributes, value);
-}
-
-async function traced<T>(
-  dependencies: Pick<RuntimeDependencies, "span">,
-  name: string,
-  attributes: Readonly<Record<string, unknown>>,
-  callback: () => T | Promise<T>
-): Promise<T> {
-  return dependencies.span
-    ? dependencies.span(name, attributes, callback)
-    : await callback();
 }
 
 export interface CapabilityProtocolFacts {
@@ -93,12 +78,6 @@ type PolicyExecution = Readonly<{
 
 const encoder = new TextEncoder();
 const totalExecutionMilliseconds = 30_000;
-
-function object(value: unknown): Readonly<Record<string, unknown>> {
-  return value !== null && !Array.isArray(value) && typeof value === "object"
-    ? (value as Readonly<Record<string, unknown>>)
-    : {};
-}
 
 function originalInput(input: unknown): unknown {
   if (input === null || Array.isArray(input) || typeof input !== "object") {
