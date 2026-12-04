@@ -9,7 +9,7 @@ import {
 } from "../release.js";
 import { closeSchema, openSchema } from "../schema.js";
 import { compareUtf8 } from "../utf8.js";
-import type { McpOptions } from "./extension.js";
+import { parseBehaviorExtension } from "./extension.js";
 import {
   idempotencyContract,
   parameterArray,
@@ -25,6 +25,14 @@ export interface PathOperation {
   readonly operation: Readonly<JsonObject>;
   readonly pathParameters: readonly unknown[];
   readonly pathTemplate: string;
+}
+
+/** Names an operation in an error: its operationId, else its route. */
+export function operationLabel(pathOperation: PathOperation): string {
+  const id = pathOperation.operation.operationId;
+  return typeof id === "string"
+    ? id
+    : `${pathOperation.method} ${pathOperation.pathTemplate}`;
 }
 
 const methods = new Map<string, HttpMethod>([
@@ -688,11 +696,9 @@ export function compileCapability(
   components: unknown,
   {
     asyncOperation,
-    extension,
     pinnedHeaders,
   }: Readonly<{
     asyncOperation?: AsyncOperation | undefined;
-    extension?: McpOptions | undefined;
     pinnedHeaders: ReleaseDocuments["pinnedHeaders"];
   }>
 ): Capability {
@@ -708,16 +714,19 @@ export function compileCapability(
     components,
     pinnedHeaders
   );
+  const behavior = parseBehaviorExtension(
+    operation["x-photon-behavior"],
+    operationLabel(pathOperation)
+  );
+  const safeMethod = method === "GET" || method === "HEAD";
+  const readOnlyHint = behavior.readOnly ?? safeMethod;
   const tags = operationTags(operation);
   return {
     annotations: {
-      destructiveHint: extension?.destructive ?? method === "DELETE",
-      idempotentHint:
-        extension?.idempotent ??
-        new Set<HttpMethod>(["DELETE", "GET", "HEAD", "PUT"]).has(method),
-      openWorldHint: true,
-      readOnlyHint:
-        extension?.readOnly ?? (method === "GET" || method === "HEAD"),
+      destructiveHint: behavior.destructive ?? !readOnlyHint,
+      idempotentHint: behavior.idempotent ?? safeMethod,
+      openWorldHint: behavior.openWorld ?? true,
+      readOnlyHint,
       // Directories read the display name from the annotations.
       title: operationTitle(operation, id),
     },

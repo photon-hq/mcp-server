@@ -27,7 +27,7 @@ export interface Capability {
     readOnlyHint: boolean;
     destructiveHint: boolean;
     idempotentHint: boolean;
-    openWorldHint: true;
+    openWorldHint: boolean;
     title?: string;
   }>;
   readonly idempotency: "none" | "header";
@@ -78,7 +78,7 @@ const capabilitySchema = z
       .object({
         destructiveHint: z.boolean(),
         idempotentHint: z.boolean(),
-        openWorldHint: z.literal(true),
+        openWorldHint: z.boolean(),
         readOnlyHint: z.boolean(),
         // Releases compiled before annotations carried a title omit it.
         title: z.string().min(1).optional(),

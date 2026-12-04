@@ -71,6 +71,18 @@ operation, validates the response, and polls asynchronous Operations within a
 30-second budget. Mutations that declare an idempotency header get a generated
 key and are retried only with that key.
 
+A tool's annotations come from the operation's `x-photon-behavior` marks:
+`readOnly`, `destructive`, `idempotent` and `openWorld` become
+`readOnlyHint`, `destructiveHint`, `idempotentHint` and `openWorldHint`.
+A missing mark takes MCP's cautious default (not read-only, destructive, not
+idempotent, open-world), except that a `GET` or `HEAD`, the methods RFC 9110
+defines as safe, stays read-only and idempotent, and a missing `destructive`
+is the opposite of the tool's read-only hint. A key in `x-photon-behavior`
+that the compiler doesn't know is ignored, and a known mark must be a boolean.
+`x-photon-mcp` takes only `enabled`: any other key there fails the compile
+with an error that names the operation and the key, and a behavior mark's
+error says it belongs in `x-photon-behavior`.
+
 Arguments are checked strictly; responses are read openly. A response may
 carry properties and enum values the release does not know, because producers
 add them without changing the API version and a published catalog cannot be

@@ -769,7 +769,9 @@ function compareCapability(
   if (
     (before.annotations.readOnlyHint && !after.annotations.readOnlyHint) ||
     (before.annotations.idempotentHint && !after.annotations.idempotentHint) ||
-    (!before.annotations.destructiveHint && after.annotations.destructiveHint)
+    (!before.annotations.destructiveHint &&
+      after.annotations.destructiveHint) ||
+    (!before.annotations.openWorldHint && after.annotations.openWorldHint)
   ) {
     addChange(changes, "hints_changed", operationId, "review");
   }

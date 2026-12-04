@@ -99,6 +99,21 @@ describe("parseRelease", () => {
     expect(() => parseRelease(value)).toThrow();
   });
 
+  it("accepts a tool that doesn't reach outside Photon", () => {
+    const closedWorld = {
+      ...valid,
+      registry: [
+        {
+          ...capability,
+          annotations: { ...capability.annotations, openWorldHint: false },
+        },
+      ],
+    };
+    expect(parseRelease(closedWorld).registry[0]?.annotations).toMatchObject({
+      openWorldHint: false,
+    });
+  });
+
   it("rejects unknown document fields", () => {
     expect(() => parseRelease({ ...valid, extra: true })).toThrow();
   });

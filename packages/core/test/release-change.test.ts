@@ -294,7 +294,7 @@ describe("release change", () => {
     [
       "read-only hint",
       (input: CompileInput) => {
-        operation(input)["x-photon-mcp"] = { readOnly: false };
+        operation(input)["x-photon-behavior"] = { readOnly: false };
       },
       "review",
       "hints_changed",
@@ -302,7 +302,7 @@ describe("release change", () => {
     [
       "idempotency hint",
       (input: CompileInput) => {
-        operation(input)["x-photon-mcp"] = { idempotent: false };
+        operation(input)["x-photon-behavior"] = { idempotent: false };
       },
       "review",
       "hints_changed",
@@ -344,6 +344,18 @@ describe("release change", () => {
     expect(report.decision).toBe(decision);
     expect(report.changes).toContainEqual(
       expect.objectContaining({ decision, kind })
+    );
+  });
+
+  it("reviews a tool that starts reaching outside Photon", () => {
+    const before = compileWith((input) => {
+      operation(input)["x-photon-behavior"] = { openWorld: false };
+    });
+    const report = diffRelease(before, compileRelease(makeCompileInput()));
+
+    expect(report.decision).toBe("review");
+    expect(report.changes).toContainEqual(
+      expect.objectContaining({ decision: "review", kind: "hints_changed" })
     );
   });
 
