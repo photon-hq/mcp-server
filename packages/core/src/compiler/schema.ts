@@ -704,6 +704,9 @@ export function withIdempotencyKeyField(
   schema: JsonObject,
   field: unknown
 ): JsonObject {
+  if (!Array.isArray(schema.oneOf)) {
+    fail("invalid_output_schema");
+  }
   return {
     ...schema,
     oneOf: (schema.oneOf as JsonObject[]).map((outcome) => ({
