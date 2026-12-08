@@ -2020,6 +2020,246 @@ describe("mutation policy", () => {
   });
 });
 
+describe("caller-supplied idempotency key", () => {
+  const keyedRequest = (
+    key?: unknown,
+    capability: Capability = policyWriteCapability
+  ) =>
+    policyRequest(capability, {
+      input: {
+        path: { itemId: "item-1" },
+        ...(key === undefined ? {} : { headers: { "Idempotency-Key": key } }),
+      },
+    });
+
+  it("sends the caller's key and reports it beside the result", async () => {
+    const { dependency, requests } = policyDependencies();
+    const result = await executeCapability(
+      keyedRequest("retry-key-1"),
+      dependency
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.headers.get("idempotency-key")).toBe("retry-key-1");
+    expect(result.structuredContent).toEqual({
+      data: { ok: true },
+      idempotencyKey: "retry-key-1",
+      status: 200,
+    });
+    expect(result.content).toEqual([
+      { text: JSON.stringify(result.structuredContent), type: "text" },
+    ]);
+  });
+
+  it("takes the key under any spelling of the header name and forwards it once", async () => {
+    const { dependency, requests } = policyDependencies();
+    const result = await executeCapability(
+      policyRequest(policyWriteCapability, {
+        input: {
+          headers: { "idempotency-key": "retry-key-1" },
+          path: { itemId: "item-1" },
+        },
+      }),
+      dependency
+    );
+
+    expect(requests[0]?.headers.get("idempotency-key")).toBe("retry-key-1");
+    expect(result.structuredContent).toMatchObject({
+      idempotencyKey: "retry-key-1",
+    });
+  });
+
+  it("ends a cancelled keyed call as a cancellation, without a result", async () => {
+    const controller = new AbortController();
+    const { dependency } = policyDependencies(false, {
+      fetchUpstream: () => {
+        controller.abort(new Error("caller cancelled"));
+        return Promise.reject(new DOMException("Aborted", "AbortError"));
+      },
+    });
+
+    await expect(
+      executeCapability(
+        policyRequest(policyWriteCapability, {
+          input: {
+            headers: { "Idempotency-Key": "retry-key-1" },
+            path: { itemId: "item-1" },
+          },
+          signal: controller.signal,
+        }),
+        dependency
+      )
+    ).rejects.toThrow("caller cancelled");
+  });
+
+  it("sends the same key on every call that supplies it", async () => {
+    const { dependency, requests } = policyDependencies();
+    await executeCapability(keyedRequest("retry-key-1"), dependency);
+    await executeCapability(keyedRequest("retry-key-1"), dependency);
+
+    expect(requests.map((item) => item.headers.get("idempotency-key"))).toEqual(
+      ["retry-key-1", "retry-key-1"]
+    );
+  });
+
+  it("generates a key when the caller sends none and reports the generated key", async () => {
+    const { dependency, requests } = policyDependencies();
+    const result = await executeCapability(keyedRequest(), dependency);
+    const generated = "07".repeat(16);
+
+    expect(requests[0]?.headers.get("idempotency-key")).toBe(generated);
+    expect(result.structuredContent).toMatchObject({
+      idempotencyKey: generated,
+    });
+  });
+
+  it.each([
+    ["an empty key", ""],
+    ["a key longer than the producer allows", "k".repeat(256)],
+    ["a non-string key", 42],
+    ["a null key", null],
+  ])("rejects %s before calling the API", async (_name, key) => {
+    const { dependency, requests } = policyDependencies();
+    const result = await executeCapability(keyedRequest(key), dependency);
+
+    expect(result).toMatchObject({ isError: true });
+    expect(errorDetails(result)).toEqual({ code: "invalid_idempotency_key" });
+    expect(requests).toHaveLength(0);
+  });
+
+  it("reports the key with an upstream problem, so that the agent can retry with it", async () => {
+    const { dependency } = policyDependencies(false, {
+      fetchUpstream: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              code: "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+              status: 409,
+              title: "Request in progress",
+            }),
+            {
+              headers: { "content-type": "application/problem+json" },
+              status: 409,
+            }
+          )
+        ),
+    });
+    const result = await executeCapability(
+      keyedRequest("retry-key-1"),
+      dependency
+    );
+
+    expect(result).toMatchObject({ isError: true });
+    expect(errorDetails(result)).toEqual({
+      code: "IDEMPOTENCY_REQUEST_IN_PROGRESS",
+      idempotencyKey: "retry-key-1",
+      status: 409,
+      title: "Request in progress",
+    });
+  });
+
+  it("reports the key when the call ends without a usable response", async () => {
+    const { dependency } = policyDependencies(false, {
+      fetchUpstream: () => Promise.reject(new Error("connection reset")),
+    });
+    const result = await executeCapability(
+      keyedRequest("retry-key-1"),
+      dependency
+    );
+
+    expect(result).toMatchObject({ isError: true });
+    expect(errorDetails(result)).toEqual({
+      code: "internal_tool_error",
+      idempotencyKey: "retry-key-1",
+    });
+  });
+
+  it("reports the key while the operation runs and after a continuation finishes it", async () => {
+    const operation = { operationId: "operation-1", projectId: "project-1" };
+    const sent: Request[] = [];
+    const { dependency, minted } = policyDependencies(false, {
+      fetchUpstream: (upstream) => {
+        sent.push(upstream);
+        if (upstream.method === "POST") {
+          return Promise.resolve(
+            Response.json({ ...operation, state: "running" }, { status: 202 })
+          );
+        }
+        const polls = sent.filter(({ method }) => method === "GET").length;
+        return Promise.resolve(
+          Response.json({
+            ...operation,
+            state: polls === 1 ? "running" : "succeeded",
+          })
+        );
+      },
+    });
+    const call = {
+      ...request("project-1"),
+      execution: executionFor(idempotentAsyncCapability),
+      operationGetter: executionFor(operationGetter),
+    };
+
+    const first = await executeCapability(
+      {
+        ...call,
+        input: {
+          headers: { "Idempotency-Key": "retry-key-1" },
+          path: { projectId: "project-1" },
+        },
+      },
+      dependency
+    );
+    expect(first).toMatchObject({
+      resultType: "input_required",
+      structuredContent: { idempotencyKey: "retry-key-1" },
+    });
+    expect(minted.at(-1)).toMatchObject({ idempotencyKey: "retry-key-1" });
+
+    const token =
+      "requestState" in first && typeof first.requestState === "string"
+        ? first.requestState
+        : "missing";
+    const resumed = await executeCapability(
+      {
+        ...call,
+        input: { continuation: token },
+        protocolFacts: { continuation: token },
+      },
+      dependency
+    );
+    expect(resumed.structuredContent).toEqual({
+      data: { ...operation, state: "succeeded" },
+      idempotencyKey: "retry-key-1",
+      status: 200,
+    });
+    expect(
+      sent.map(({ headers, method }) => [
+        method,
+        headers.get("idempotency-key"),
+      ])
+    ).toEqual([
+      ["POST", "retry-key-1"],
+      ["GET", null],
+      ["GET", null],
+    ]);
+  });
+
+  it("adds no key to a tool whose operation declares no idempotency header", async () => {
+    const { dependency, requests } = policyDependencies();
+    const result = await executeCapability(
+      policyRequest(policyReadCapability),
+      dependency
+    );
+
+    expect(requests[0]?.headers.has("idempotency-key")).toBe(false);
+    expect(result.structuredContent).toEqual({
+      data: { ok: true },
+      status: 200,
+    });
+  });
+});
+
 describe("capability execution protocol facts", () => {
   it.each([
     "mutation",

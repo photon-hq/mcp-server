@@ -2,6 +2,7 @@ import type {
   CallToolResult,
   InputRequiredResult,
 } from "@modelcontextprotocol/server";
+import { idempotencyKeyResultField } from "../../idempotency.js";
 import { normalizeJsonMediaType } from "../../release.js";
 import { InvocationError, object } from "../invoke.js";
 import type { ActivatedRuntimeRelease } from "../runtime-release.js";
@@ -46,6 +47,57 @@ function errorContent(
 
 export function errorResult(code: string): CallToolResult {
   return errorContent("Request could not be completed.", { code });
+}
+
+/** @internal The result for a call that ended without a usable response. */
+export function failureResult(error: unknown): CallToolResult {
+  if (!(error instanceof InvocationError)) {
+    return errorResult("internal_tool_error");
+  }
+  if (error.code === "upstream_redirect_rejected" && error.upstream) {
+    return upstreamContractViolation(
+      error.upstream.status,
+      error.upstream.contentType,
+      "redirect"
+    );
+  }
+  return errorResult(
+    error.code === "invalid_path_parameter"
+      ? error.code
+      : "upstream_contract_violation"
+  );
+}
+
+/**
+ * @internal A keyed call's result with the key it sent, so that an agent can
+ * retry with it: beside a success's status and data, or in an error's details.
+ */
+export function withIdempotencyKey(result: Result, key: string): Result {
+  const details = object(result.structuredContent);
+  const reported = { ...details, [idempotencyKeyResultField]: key };
+  if (result.isError !== true) {
+    return {
+      ...result,
+      content: [{ text: JSON.stringify(reported), type: "text" }],
+      structuredContent: reported,
+    } as Result;
+  }
+  // An error's text is its summary followed by its details (errorContent).
+  const [first] = (result as CallToolResult).content;
+  const prior = ` ${JSON.stringify(details)}`;
+  if (first?.type !== "text" || !first.text.endsWith(prior)) {
+    return result;
+  }
+  return {
+    ...result,
+    content: [
+      {
+        text: `${first.text.slice(0, -prior.length)} ${JSON.stringify(reported)}`,
+        type: "text",
+      },
+    ],
+    structuredContent: reported,
+  } as Result;
 }
 
 export function upstreamContractViolation(

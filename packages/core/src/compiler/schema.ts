@@ -1,3 +1,7 @@
+import {
+  idempotencyKeyResultDescription,
+  idempotencyKeyResultField,
+} from "../idempotency.js";
 import type {
   Capability,
   ReleaseDocuments,
@@ -12,6 +16,7 @@ import { compareUtf8 } from "../utf8.js";
 import { parseBehaviorExtension } from "./extension.js";
 import {
   idempotencyContract,
+  idempotencyHeaderName,
   parameterArray,
   parameterInput,
 } from "./parameters.js";
@@ -454,7 +459,8 @@ function requestBodySchema(
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: representation collection must retain deterministic validation order.
 function outputSchema(
   operation: Readonly<JsonObject>,
-  components: unknown
+  components: unknown,
+  idempotencyHeader: string | undefined
 ): CompiledSuccess {
   const responses = object(operation.responses, "missing_openapi_responses");
   const representations: SuccessRepresentation[] = [];
@@ -483,7 +489,7 @@ function outputSchema(
         fail("unexpected_no_content_response_body");
       }
       representations.push({ status: 204 });
-      cases.push(envelope(status));
+      cases.push(envelope(status, idempotencyHeader));
       continue;
     }
     const compiled = responseSchemas(status, response.content, components);
@@ -501,6 +507,7 @@ function outputSchema(
     cases.push(
       envelope(
         status,
+        idempotencyHeader,
         compiled.advertisedSchemas.length === 1
           ? compiled.advertisedSchemas[0]
           : { anyOf: compiled.advertisedSchemas }
@@ -609,11 +616,24 @@ function advertisedSchema(
   };
 }
 
-function envelope(status: number, data?: unknown): JsonObject {
+// A keyed operation's result also reports the idempotency key the call sent.
+function envelope(
+  status: number,
+  idempotencyHeader: string | undefined,
+  data?: unknown
+): JsonObject {
   return {
     additionalProperties: false,
     properties: {
       ...(data === undefined ? {} : { data }),
+      ...(idempotencyHeader === undefined
+        ? {}
+        : {
+            [idempotencyKeyResultField]: {
+              description: idempotencyKeyResultDescription(idempotencyHeader),
+              type: "string",
+            },
+          }),
       status: { const: status },
     },
     required: data === undefined ? ["status"] : ["status", "data"],
@@ -706,8 +726,14 @@ export function compileCapability(
   const method = supportedMethod(pathOperation.method);
   const id = operationId(operation);
   const body = requestBodySchema(operation, components);
-  const success = outputSchema(operation, components);
   const idempotency = idempotencyContract(pathOperation, components);
+  const success = outputSchema(
+    operation,
+    components,
+    idempotency.idempotency === "header"
+      ? idempotencyHeaderName(pathOperation)
+      : undefined
+  );
   const parameters = parameterInput(
     pathOperation,
     id,

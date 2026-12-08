@@ -7,8 +7,10 @@ import {
   PROTOCOL_VERSION_META_KEY,
   type Server,
 } from "@modelcontextprotocol/server";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { describe, expect, it, vi } from "vitest";
+import { compileRelease } from "../src/compiler/compile.js";
 import { toolErrorCode } from "../src/runtime/execution/index.js";
 import { activateRuntimeRelease } from "../src/runtime/runtime-release.js";
 import {
@@ -18,6 +20,8 @@ import {
 } from "../src/runtime/server.js";
 import type { RuntimeToolEvent } from "../src/runtime/telemetry.js";
 import type { ToolDefinition } from "../src/runtime/tools.js";
+import { makeCompileInput } from "./fixtures.js";
+import { emitRuntimeRelease } from "./runtime-module.fixture.js";
 import { makeRuntimeRelease } from "./runtime-release.fixture.js";
 
 const context = {
@@ -67,9 +71,12 @@ async function rpc(
 
 async function serve(
   options: ServerFactoryOptions = { callParameters: { context } },
-  overrides: Partial<RuntimeDependencies["policy"]> = {}
+  overrides: Partial<RuntimeDependencies["policy"]> = {},
+  runtime: Promise<
+    Readonly<{ checksum: string; value: unknown }>
+  > = makeRuntimeRelease()
 ) {
-  const fixture = await makeRuntimeRelease();
+  const fixture = await runtime;
   const release = await activateRuntimeRelease(fixture.value, fixture.checksum);
   const upstream: Request[] = [];
   const events: RuntimeToolEvent[] = [];
@@ -485,5 +492,135 @@ describe("tool table", () => {
     await expect(
       serve({ tools: [{ ...echo, name: "getAlpha" }] })
     ).rejects.toThrow("duplicate_tool: getAlpha");
+  });
+});
+
+const producerKeyDescription =
+  /^Identifies one logical mutation across retries\. Optional\. To retry this call, send the same key/u;
+
+describe("caller-supplied idempotency key", () => {
+  const project = { id: "project-1", name: "Renamed" };
+
+  async function serveKeyed() {
+    const { checksum, payload } = await emitRuntimeRelease(
+      compileRelease(
+        makeCompileInput({
+          method: "post",
+          operation: {
+            description: "Renames a project.",
+            operationId: "renameProject",
+            parameters: [
+              {
+                description: "Project identifier.",
+                in: "path",
+                name: "projectId",
+                required: true,
+                schema: { type: "string" },
+              },
+              {
+                description: "Identifies one logical mutation across retries.",
+                in: "header",
+                name: "Idempotency-Key",
+                required: true,
+                schema: {
+                  maxLength: 255,
+                  minLength: 1,
+                  pattern: "^[\\x21-\\x7e]{1,255}$",
+                  type: "string",
+                },
+              },
+            ],
+            summary: "Rename project",
+          },
+        })
+      )
+    );
+    const upstream: Request[] = [];
+    const served = await serve(
+      {},
+      {
+        fetchUpstream: (request) => {
+          upstream.push(request);
+          return Promise.resolve(Response.json(project));
+        },
+      },
+      Promise.resolve({ checksum, value: payload })
+    );
+    const listed = await served.send("tools/list", {});
+    const tool = (
+      listed.result?.tools as {
+        inputSchema: Record<string, unknown>;
+        name: string;
+        outputSchema: Record<string, unknown>;
+      }[]
+    ).find(({ name }) => name === "renameProject");
+    if (!tool) {
+      throw new Error("missing renameProject");
+    }
+    return { ...served, tool, upstream };
+  }
+
+  it("lists the key as an optional argument and the key used in the output schema", async () => {
+    const { tool } = await serveKeyed();
+
+    expect(tool.inputSchema).toMatchObject({
+      properties: {
+        headers: {
+          properties: {
+            "Idempotency-Key": {
+              description: expect.stringMatching(producerKeyDescription),
+              maxLength: 255,
+              minLength: 1,
+            },
+          },
+        },
+      },
+    });
+    expect(tool.inputSchema.required).toEqual(["path"]);
+    expect(tool.inputSchema.properties).not.toHaveProperty("headers.required");
+    expect(JSON.stringify(tool.outputSchema)).toContain('"idempotencyKey"');
+  });
+
+  it.each([
+    ["the caller's key", { "Idempotency-Key": "retry-key-1" }, "retry-key-1"],
+    ["a generated key", undefined, "01".repeat(16)],
+  ])("sends %s and returns it in a result that fits the output schema", async (_name, headers, key) => {
+    const { send, tool, upstream } = await serveKeyed();
+    const reply = await send("tools/call", {
+      arguments: {
+        path: { projectId: "project-1" },
+        ...(headers === undefined ? {} : { headers }),
+      },
+      name: "renameProject",
+    });
+
+    expect(reply.result?.isError).toBeUndefined();
+    expect(reply.result?.structuredContent).toEqual({
+      data: project,
+      idempotencyKey: key,
+      status: 200,
+    });
+    expect(
+      new AjvJsonSchemaValidator().getValidator(tool.outputSchema)(
+        reply.result?.structuredContent
+      ).valid
+    ).toBe(true);
+    expect(
+      upstream.map((request) => request.headers.get("idempotency-key"))
+    ).toEqual([key]);
+  });
+
+  it("rejects a key that breaks the operation's key schema before calling the API", async () => {
+    const { send, upstream } = await serveKeyed();
+    const reply = await send("tools/call", {
+      arguments: {
+        headers: { "Idempotency-Key": "has a space" },
+        path: { projectId: "project-1" },
+      },
+      name: "renameProject",
+    });
+
+    expect(JSON.stringify(reply)).toContain("Input validation error");
+    expect(upstream).toEqual([]);
   });
 });

@@ -14,9 +14,11 @@ import type {
 } from "./index.js";
 import {
   errorResult,
+  failureResult,
   mapResponse,
   type Result,
   upstreamContractViolation,
+  withIdempotencyKey,
 } from "./response.js";
 import { emit, traced } from "./sinks.js";
 
@@ -84,6 +86,26 @@ function idempotencyKey(dependencies: RuntimeDependencies): string {
   return Array.from(dependencies.randomBytes(16), (byte) =>
     byte.toString(16).padStart(2, "0")
   ).join("");
+}
+
+const idempotencyHeader = "idempotency-key";
+
+// A keyed tool takes the caller's key among its headers. The key travels as
+// the request's idempotency key, so the input keeps only the other headers.
+function suppliedIdempotencyKey(input: unknown): Readonly<{
+  input: unknown;
+  key?: unknown;
+}> {
+  const source = object(input);
+  const headers = object(source.headers);
+  const name = Object.keys(headers).find(
+    (candidate) => candidate.toLowerCase() === idempotencyHeader
+  );
+  if (name === undefined) {
+    return { input };
+  }
+  const { [name]: key, ...rest } = headers;
+  return { input: { ...source, headers: rest }, key };
 }
 
 function continuationStateMatches(
@@ -439,15 +461,19 @@ export async function resolveStateDisposition(
         outcome: errorResult("invalid_request_state"),
       };
     }
+    const outcome = await pollOperation(
+      request,
+      dependencies,
+      state,
+      request.execution.capability.operationPollLimit ?? 1,
+      deadline
+    );
     return {
       kind: "outcome",
-      outcome: await pollOperation(
-        request,
-        dependencies,
-        state,
-        request.execution.capability.operationPollLimit ?? 1,
-        deadline
-      ),
+      outcome:
+        typeof state.idempotencyKey === "string"
+          ? withIdempotencyKey(outcome, state.idempotencyKey)
+          : outcome,
     };
   }
   return {
@@ -463,13 +489,46 @@ export async function invokeAndContinue(
   deadline: number,
   inputHash: string
 ): Promise<Result> {
+  if (request.execution.capability.idempotency !== "header") {
+    return await invokeOnce(request, dependencies, deadline, inputHash);
+  }
+  const supplied = suppliedIdempotencyKey(request.input);
   const key =
-    request.execution.capability.idempotency === "header"
-      ? idempotencyKey(dependencies)
-      : undefined;
-  if (key !== undefined && !request.execution.validateIdempotencyKey?.(key)) {
+    supplied.key === undefined ? idempotencyKey(dependencies) : supplied.key;
+  if (
+    typeof key !== "string" ||
+    !request.execution.validateIdempotencyKey?.(key)
+  ) {
     return errorResult("invalid_idempotency_key");
   }
+  try {
+    return withIdempotencyKey(
+      await invokeOnce(
+        { ...request, input: supplied.input },
+        dependencies,
+        deadline,
+        inputHash,
+        key
+      ),
+      key
+    );
+  } catch (error) {
+    // The request may have reached the API, so the agent needs the key to
+    // retry; a cancelled call still ends as a cancellation.
+    if (request.signal.aborted) {
+      throw error;
+    }
+    return withIdempotencyKey(failureResult(error), key);
+  }
+}
+
+async function invokeOnce(
+  request: CapabilityExecutionRequest,
+  dependencies: RuntimeDependencies,
+  deadline: number,
+  inputHash: string,
+  key?: string
+): Promise<Result> {
   const response = await invokeRegistryTarget(
     {
       ...request,
