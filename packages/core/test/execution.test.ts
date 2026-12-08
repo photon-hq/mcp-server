@@ -2134,6 +2134,9 @@ describe("caller-supplied idempotency key", () => {
     ["a key longer than the producer allows", "k".repeat(256)],
     ["a non-string key", 42],
     ["a null key", null],
+    ["a whitespace-only key", "   "],
+    ["a key with surrounding whitespace", " retry-key-1 "],
+    ["a key a header can't carry", "retry\nkey"],
   ])("rejects %s before calling the API", async (_name, key) => {
     const { dependency, requests } = policyDependencies();
     const result = await executeCapability(keyedRequest(key), dependency);

@@ -1,7 +1,7 @@
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { reservedHeaderName } from "../headers.js";
 import {
-  generatedIdempotencyKeySample,
+  generatedIdempotencyKeySamples,
   idempotencyKeyArgumentDescription,
   idempotencyKeyRequiredDescription,
 } from "../idempotency.js";
@@ -289,10 +289,11 @@ function isIdempotencyParameter(value: unknown): boolean {
   );
 }
 
-function acceptsGeneratedKey(schema: unknown, components: unknown): boolean {
-  return validator.getValidator(closeSchema(schema, components))(
-    generatedIdempotencyKeySample
-  ).valid;
+// No schema check can prove that a pattern accepts every random key, so this
+// samples each hexadecimal digit and a key that mixes them.
+function acceptsGeneratedKeys(schema: unknown, components: unknown): boolean {
+  const validate = validator.getValidator(closeSchema(schema, components));
+  return generatedIdempotencyKeySamples.every((key) => validate(key).valid);
 }
 
 /** @internal The declared name of an operation's idempotency header, if any. */
@@ -370,7 +371,7 @@ export function parameterInput(
         candidate,
         "unsupported_idempotency_parameter"
       );
-      const usage = acceptsGeneratedKey(schema, components)
+      const usage = acceptsGeneratedKeys(schema, components)
         ? idempotencyKeyArgumentDescription
         : idempotencyKeyRequiredDescription;
       groups.headers.properties[name as string] = {

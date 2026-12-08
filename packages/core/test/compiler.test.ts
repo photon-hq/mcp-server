@@ -2537,7 +2537,11 @@ describe("compileRelease", () => {
     ).not.toMatch(idempotencyPattern);
   });
 
-  it("tells the caller to send a key when the operation's key format rejects generated keys", () => {
+  it.each([
+    ["rejects every generated key", "^order-"],
+    ["accepts only keys starting with 0", "^0"],
+    ["rejects keys starting with 0", "^[1-9a-f]"],
+  ])("tells the caller to send a key when the operation's key format %s", (_name, pattern) => {
     const item = capability(
       compileRelease(
         makeCompileInput({
@@ -2548,7 +2552,7 @@ describe("compileRelease", () => {
                 in: "header",
                 name: "Idempotency-Key",
                 required: true,
-                schema: { pattern: "^order-", type: "string" },
+                schema: { pattern, type: "string" },
               },
             ],
           },
@@ -2558,8 +2562,8 @@ describe("compileRelease", () => {
 
     expect(keyArgument(item.inputSchema)).toEqual({
       description:
-        "Send a key: this operation's key format doesn't accept the keys the server generates, so a call without one fails. To retry this call, send the same key with the same arguments: the API returns the first result instead of creating a duplicate. The result's idempotencyKey field reports the key that was sent.",
-      pattern: "^order-",
+        "Send a key: this operation's key format doesn't accept every key the server generates, so a call without one can fail. To retry this call, send the same key with the same arguments: the API returns the first result instead of creating a duplicate. The result's idempotencyKey field reports the key that was sent.",
+      pattern,
       type: "string",
     });
   });

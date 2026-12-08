@@ -82,7 +82,7 @@ function sourceShaped(
       );
 }
 
-// Keep in step with generatedIdempotencyKeySample, which the compiler checks
+// Keep in step with generatedIdempotencyKeySamples, which the compiler checks
 // against each operation's key schema.
 function idempotencyKey(dependencies: RuntimeDependencies): string {
   return Array.from(dependencies.randomBytes(16), (byte) =>
@@ -91,6 +91,21 @@ function idempotencyKey(dependencies: RuntimeDependencies): string {
 }
 
 const idempotencyHeader = "idempotency-key";
+
+// The key reported must be the key sent: a header drops leading and trailing
+// whitespace, refuses characters it can't carry, and is omitted when empty.
+function sentUnchanged(key: string): boolean {
+  if (key.length === 0) {
+    return false;
+  }
+  try {
+    return (
+      new Headers({ [idempotencyHeader]: key }).get(idempotencyHeader) === key
+    );
+  } catch {
+    return false;
+  }
+}
 
 // A keyed tool takes the caller's key among its headers. The key travels as
 // the request's idempotency key, so the input keeps only the other headers.
@@ -519,7 +534,7 @@ export async function invokeAndContinue(
     supplied.key === undefined ? idempotencyKey(dependencies) : supplied.key;
   if (
     typeof key !== "string" ||
-    key.length === 0 ||
+    !sentUnchanged(key) ||
     !request.execution.validateIdempotencyKey?.(key)
   ) {
     return errorResult("invalid_idempotency_key");
