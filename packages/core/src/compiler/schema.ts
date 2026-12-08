@@ -459,8 +459,7 @@ function requestBodySchema(
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: representation collection must retain deterministic validation order.
 function outputSchema(
   operation: Readonly<JsonObject>,
-  components: unknown,
-  idempotencyHeader: string | undefined
+  components: unknown
 ): CompiledSuccess {
   const responses = object(operation.responses, "missing_openapi_responses");
   const representations: SuccessRepresentation[] = [];
@@ -489,7 +488,7 @@ function outputSchema(
         fail("unexpected_no_content_response_body");
       }
       representations.push({ status: 204 });
-      cases.push(envelope(status, idempotencyHeader));
+      cases.push(envelope(status));
       continue;
     }
     const compiled = responseSchemas(status, response.content, components);
@@ -507,7 +506,6 @@ function outputSchema(
     cases.push(
       envelope(
         status,
-        idempotencyHeader,
         compiled.advertisedSchemas.length === 1
           ? compiled.advertisedSchemas[0]
           : { anyOf: compiled.advertisedSchemas }
@@ -616,24 +614,11 @@ function advertisedSchema(
   };
 }
 
-// A keyed operation's result also reports the idempotency key the call sent.
-function envelope(
-  status: number,
-  idempotencyHeader: string | undefined,
-  data?: unknown
-): JsonObject {
+function envelope(status: number, data?: unknown): JsonObject {
   return {
     additionalProperties: false,
     properties: {
       ...(data === undefined ? {} : { data }),
-      ...(idempotencyHeader === undefined
-        ? {}
-        : {
-            [idempotencyKeyResultField]: {
-              description: idempotencyKeyResultDescription(idempotencyHeader),
-              type: "string",
-            },
-          }),
       status: { const: status },
     },
     required: data === undefined ? ["status"] : ["status", "data"],
@@ -711,6 +696,34 @@ function operationTags(
   return tags.length > 0 ? tags : undefined;
 }
 
+/**
+ * @internal A keyed operation's success cases with the result field that
+ * reports the idempotency key the call sent.
+ */
+export function withIdempotencyKeyField(
+  schema: JsonObject,
+  field: unknown
+): JsonObject {
+  return {
+    ...schema,
+    oneOf: (schema.oneOf as JsonObject[]).map((outcome) => ({
+      ...outcome,
+      properties: {
+        ...(outcome.properties as JsonObject),
+        [idempotencyKeyResultField]: field,
+      },
+    })),
+  };
+}
+
+/** @internal The key field a keyed tool's output schema declares, if any. */
+export function idempotencyKeyField(schema: JsonObject): unknown {
+  const [outcome] = (schema.oneOf ?? []) as JsonObject[];
+  return (outcome?.properties as JsonObject | undefined)?.[
+    idempotencyKeyResultField
+  ];
+}
+
 export function compileCapability(
   pathOperation: PathOperation,
   components: unknown,
@@ -727,13 +740,8 @@ export function compileCapability(
   const id = operationId(operation);
   const body = requestBodySchema(operation, components);
   const idempotency = idempotencyContract(pathOperation, components);
-  const success = outputSchema(
-    operation,
-    components,
-    idempotency.idempotency === "header"
-      ? idempotencyHeaderName(pathOperation)
-      : undefined
-  );
+  const success = outputSchema(operation, components);
+  const header = idempotencyHeaderName(pathOperation);
   const parameters = parameterInput(
     pathOperation,
     id,
@@ -766,7 +774,13 @@ export function compileCapability(
           operationGetter: asyncOperation.operationGetter,
           operationPollLimit: asyncOperation.operationPollLimit,
         }),
-    outputSchema: success.advertisedOutputSchema,
+    outputSchema:
+      idempotency.idempotency === "header" && header !== undefined
+        ? withIdempotencyKeyField(success.advertisedOutputSchema, {
+            description: idempotencyKeyResultDescription(header),
+            type: "string",
+          })
+        : success.advertisedOutputSchema,
     pathTemplate: pathOperation.pathTemplate,
     ...(body === undefined ? {} : { requestMediaType: body.mediaType }),
     requiredPermissions: operationPermissions(operation),

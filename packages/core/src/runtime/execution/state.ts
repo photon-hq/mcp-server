@@ -82,6 +82,8 @@ function sourceShaped(
       );
 }
 
+// Keep in step with generatedIdempotencyKeySample, which the compiler checks
+// against each operation's key schema.
 function idempotencyKey(dependencies: RuntimeDependencies): string {
   return Array.from(dependencies.randomBytes(16), (byte) =>
     byte.toString(16).padStart(2, "0")
@@ -424,6 +426,36 @@ function exclusiveContinuationInput(input: unknown): boolean {
   );
 }
 
+// A keyed call's continuation reports the key the call sent, as the call did.
+async function pollContinuation(
+  request: CapabilityExecutionRequest,
+  dependencies: RuntimeDependencies,
+  state: Readonly<Record<string, unknown>>,
+  deadline: number
+): Promise<Result> {
+  const poll = () =>
+    pollOperation(
+      request,
+      dependencies,
+      state,
+      request.execution.capability.operationPollLimit ?? 1,
+      deadline
+    );
+  if (typeof state.idempotencyKey !== "string") {
+    return await poll();
+  }
+  let outcome: Result;
+  try {
+    outcome = await poll();
+  } catch (error) {
+    if (request.signal.aborted) {
+      throw error;
+    }
+    outcome = failureResult(error);
+  }
+  return withIdempotencyKey(outcome, state.idempotencyKey, request.execution);
+}
+
 export async function resolveStateDisposition(
   request: CapabilityExecutionRequest,
   dependencies: RuntimeDependencies,
@@ -461,19 +493,9 @@ export async function resolveStateDisposition(
         outcome: errorResult("invalid_request_state"),
       };
     }
-    const outcome = await pollOperation(
-      request,
-      dependencies,
-      state,
-      request.execution.capability.operationPollLimit ?? 1,
-      deadline
-    );
     return {
       kind: "outcome",
-      outcome:
-        typeof state.idempotencyKey === "string"
-          ? withIdempotencyKey(outcome, state.idempotencyKey)
-          : outcome,
+      outcome: await pollContinuation(request, dependencies, state, deadline),
     };
   }
   return {
@@ -497,6 +519,7 @@ export async function invokeAndContinue(
     supplied.key === undefined ? idempotencyKey(dependencies) : supplied.key;
   if (
     typeof key !== "string" ||
+    key.length === 0 ||
     !request.execution.validateIdempotencyKey?.(key)
   ) {
     return errorResult("invalid_idempotency_key");
@@ -510,7 +533,8 @@ export async function invokeAndContinue(
         inputHash,
         key
       ),
-      key
+      key,
+      request.execution
     );
   } catch (error) {
     // The request may have reached the API, so the agent needs the key to
@@ -518,7 +542,7 @@ export async function invokeAndContinue(
     if (request.signal.aborted) {
       throw error;
     }
-    return withIdempotencyKey(failureResult(error), key);
+    return withIdempotencyKey(failureResult(error), key, request.execution);
   }
 }
 

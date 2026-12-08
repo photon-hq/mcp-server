@@ -5,6 +5,16 @@ export const idempotencyKeyResultField = "idempotencyKey";
 export const idempotencyKeyArgumentDescription =
   "Optional. To retry this call, send the same key with the same arguments: the API returns the first result instead of creating a duplicate. Without a key the server generates one, and the result's idempotencyKey field reports the key that was sent.";
 
+/**
+ * @internal The description of the key argument when the operation's key
+ * schema rejects the keys the server generates, so a call needs one.
+ */
+export const idempotencyKeyRequiredDescription =
+  "Send a key: this operation's key format doesn't accept the keys the server generates, so a call without one fails. To retry this call, send the same key with the same arguments: the API returns the first result instead of creating a duplicate. The result's idempotencyKey field reports the key that was sent.";
+
+/** @internal The shape of a generated key: 32 lowercase hexadecimal characters. */
+export const generatedIdempotencyKeySample = "0123456789abcdef".repeat(2);
+
 /** @internal The description of the result field that reports the key. */
 export function idempotencyKeyResultDescription(headerName: string): string {
   return `The ${headerName} this call sent. Retry with it in headers.${headerName} so that a repeat returns this result instead of creating a duplicate.`;

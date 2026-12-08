@@ -19,9 +19,11 @@ import {
   assertOpenApi31,
   cloneOpenApi,
   compileCapability,
+  idempotencyKeyField,
   listPathOperations,
   operationPermissions,
   operationTitle,
+  withIdempotencyKeyField,
 } from "./schema.js";
 
 export interface CompileReleaseInput {
@@ -270,11 +272,17 @@ export function compileRelease(value: unknown): CompiledRelease {
       undefined,
       "source_"
     );
-    const { $defs: getterDefinitions, ...poll } = closeSchema(
+    const { $defs: getterDefinitions, ...polled } = closeSchema(
       getter.outputSchema,
       undefined,
       "poll_"
     );
+    // A finished poll answers the keyed call, so it reports the call's key too.
+    const keyField = idempotencyKeyField(capability.outputSchema);
+    const poll =
+      keyField === undefined
+        ? polled
+        : withIdempotencyKeyField(polled, keyField);
     return {
       ...capability,
       outputSchema: closeSchema(

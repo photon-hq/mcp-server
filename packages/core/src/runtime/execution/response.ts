@@ -71,11 +71,22 @@ export function failureResult(error: unknown): CallToolResult {
 /**
  * @internal A keyed call's result with the key it sent, so that an agent can
  * retry with it: beside a success's status and data, or in an error's details.
+ * A finished result keeps to the tool's output schema: a release compiled
+ * before the field existed doesn't declare it, so its results go without it.
  */
-export function withIdempotencyKey(result: Result, key: string): Result {
+export function withIdempotencyKey(
+  result: Result,
+  key: string,
+  execution: Pick<ExecutionPlan, "validateOutput">
+): Result {
   const details = object(result.structuredContent);
   const reported = { ...details, [idempotencyKeyResultField]: key };
   if (result.isError !== true) {
+    const pending =
+      "resultType" in result && result.resultType === "input_required";
+    if (!(pending || execution.validateOutput(reported))) {
+      return result;
+    }
     return {
       ...result,
       content: [{ text: JSON.stringify(reported), type: "text" }],

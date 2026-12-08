@@ -1,6 +1,10 @@
 import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/server/validators/cf-worker";
 import { reservedHeaderName } from "../headers.js";
-import { idempotencyKeyArgumentDescription } from "../idempotency.js";
+import {
+  generatedIdempotencyKeySample,
+  idempotencyKeyArgumentDescription,
+  idempotencyKeyRequiredDescription,
+} from "../idempotency.js";
 import { pinnedHeaderValue } from "../pinned-headers.js";
 import type { Capability, ReleaseDocuments } from "../release.js";
 import {
@@ -285,6 +289,12 @@ function isIdempotencyParameter(value: unknown): boolean {
   );
 }
 
+function acceptsGeneratedKey(schema: unknown, components: unknown): boolean {
+  return validator.getValidator(closeSchema(schema, components))(
+    generatedIdempotencyKeySample
+  ).valid;
+}
+
 /** @internal The declared name of an operation's idempotency header, if any. */
 export function idempotencyHeaderName(
   pathOperation: PathOperation
@@ -360,12 +370,13 @@ export function parameterInput(
         candidate,
         "unsupported_idempotency_parameter"
       );
+      const usage = acceptsGeneratedKey(schema, components)
+        ? idempotencyKeyArgumentDescription
+        : idempotencyKeyRequiredDescription;
       groups.headers.properties[name as string] = {
         ...object(schema, "unsupported_idempotency_parameter"),
         description:
-          typeof description === "string"
-            ? `${description} ${idempotencyKeyArgumentDescription}`
-            : idempotencyKeyArgumentDescription,
+          typeof description === "string" ? `${description} ${usage}` : usage,
       };
       continue;
     }

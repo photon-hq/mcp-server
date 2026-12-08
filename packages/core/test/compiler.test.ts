@@ -2450,6 +2450,120 @@ describe("compileRelease", () => {
     expect(schema.required).toEqual(["path", "query", "headers"]);
   });
 
+  it("reports the key in every branch of a keyed asynchronous tool's output", () => {
+    const input = makeCompileInput({ method: "post" });
+    const paths = input.aggregate.paths as Record<
+      string,
+      Record<string, unknown>
+    >;
+    paths["/projects/{projectId}"] = {
+      post: {
+        operationId: "startOperation",
+        parameters: [
+          {
+            in: "header",
+            name: "Idempotency-Key",
+            required: true,
+            schema: { maxLength: 255, minLength: 1, type: "string" },
+          },
+        ],
+        responses: {
+          "202": {
+            content: {
+              "application/json": {
+                schema: {
+                  properties: {
+                    operationId: { type: "string" },
+                    projectId: { type: "string" },
+                    state: { type: "string" },
+                  },
+                  required: ["projectId", "operationId", "state"],
+                  type: "object",
+                },
+              },
+            },
+            links: {
+              operation: {
+                operationId: "readOperation",
+                parameters: {
+                  operationId: "$response.body#/operationId",
+                  projectId: "$response.body#/projectId",
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    paths["/projects/{projectId}/operations/{operationId}"] = {
+      get: {
+        operationId: "readOperation",
+        responses: {
+          "200": {
+            content: {
+              "application/json": {
+                schema: {
+                  properties: { state: { type: "string" } },
+                  type: "object",
+                },
+              },
+            },
+          },
+        },
+        "x-photon-mcp": { enabled: false },
+      },
+    };
+
+    const compiled = compileRelease(input);
+    const output = capability(compiled, "startOperation").outputSchema;
+    const validate = new AjvJsonSchemaValidator().getValidator(output);
+
+    expect(
+      validate({
+        data: { state: "succeeded" },
+        idempotencyKey: "retry-key-1",
+        status: 200,
+      }).valid
+    ).toBe(true);
+    expect(
+      validate({
+        data: { operationId: "o-1", projectId: "p-1", state: "running" },
+        idempotencyKey: "retry-key-1",
+        status: 202,
+      }).valid
+    ).toBe(true);
+    expect(
+      JSON.stringify(compiled.privateCapabilities[0]?.outputSchema)
+    ).not.toMatch(idempotencyPattern);
+  });
+
+  it("tells the caller to send a key when the operation's key format rejects generated keys", () => {
+    const item = capability(
+      compileRelease(
+        makeCompileInput({
+          method: "post",
+          operation: {
+            parameters: [
+              {
+                in: "header",
+                name: "Idempotency-Key",
+                required: true,
+                schema: { pattern: "^order-", type: "string" },
+              },
+            ],
+          },
+        })
+      )
+    );
+
+    expect(keyArgument(item.inputSchema)).toEqual({
+      description:
+        "Send a key: this operation's key format doesn't accept the keys the server generates, so a call without one fails. To retry this call, send the same key with the same arguments: the API returns the first result instead of creating a duplicate. The result's idempotencyKey field reports the key that was sent.",
+      pattern: "^order-",
+      type: "string",
+    });
+  });
+
   it("adds continuation and polling facts for an Operation response Link", () => {
     const input = makeCompileInput({ method: "post" });
     input.compilerPolicy.pinnedHeaders = { "x-contract": "v1" };
