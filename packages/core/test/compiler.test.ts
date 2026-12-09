@@ -1732,6 +1732,26 @@ describe("compileRelease", () => {
     });
   });
 
+  it("compiles a bodyless 202 response without requiring content", () => {
+    const result = compileRelease(
+      makeCompileInput({
+        operation: {
+          responses: {
+            "202": { description: "Accepted" },
+          },
+        },
+      })
+    );
+
+    expect(capability(result).successRepresentations).toEqual([
+      { status: 202 },
+    ]);
+    expect(capability(result).outputSchema).toMatchObject({
+      oneOf: [{ properties: { status: { const: 202 } }, required: ["status"] }],
+      type: "object",
+    });
+  });
+
   it("uses anyOf for multiple JSON representations of one status", () => {
     const result = compileRelease(
       makeCompileInput({

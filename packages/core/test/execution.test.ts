@@ -103,7 +103,7 @@ function executionFor(
               return (value: unknown) => validate(value).valid;
             })(),
           }
-        : { status: 204 as const }
+        : { status: representation.status }
   );
   return {
     capability,
@@ -840,6 +840,38 @@ describe("capability execution lifecycle and responses", () => {
 
     expect(errorDetails(result)).toMatchObject({
       code: "upstream_contract_violation",
+    });
+  });
+
+  it("accepts declared bodyless 202 responses and rejects non-empty bodies", async () => {
+    const acceptedExecution = executionFor({
+      ...projectCapability,
+      outputSchema: {
+        additionalProperties: false,
+        properties: { status: { const: 202 } },
+        required: ["status"],
+        type: "object",
+      },
+      successRepresentations: [{ status: 202 }],
+    });
+    const okDeps = dependencies(new Response(null, { status: 202 }));
+    const okResult = await executeCapability(
+      { ...request("project-1"), execution: acceptedExecution },
+      okDeps.dependency
+    );
+    expect(okResult).toMatchObject({
+      structuredContent: { status: 202 },
+    });
+
+    const badDeps = dependencies(new Response("unexpected", { status: 202 }));
+    const badResult = await executeCapability(
+      { ...request("project-1"), execution: acceptedExecution },
+      badDeps.dependency
+    );
+    expect(errorDetails(badResult)).toMatchObject({
+      code: "upstream_contract_violation",
+      stage: "response_body",
+      upstreamStatus: 202,
     });
   });
 
