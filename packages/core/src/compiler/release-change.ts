@@ -392,6 +392,9 @@ function parseRepresentations(value: unknown): readonly RepresentationKey[] {
       }
       return { mediaType: null, status };
     }
+    if (status === 202 && representation.mediaType === null) {
+      return { mediaType: null, status };
+    }
     if (
       typeof representation.mediaType !== "string" ||
       normalizeSuccessMediaType(representation.mediaType) !==
@@ -627,7 +630,7 @@ function representationFacts(
               mediaType: representation.mediaType,
               status: representation.status,
             }
-          : { mediaType: null, status: 204 };
+          : { mediaType: null, status: representation.status };
       return [
         `${key.status}\u0000${key.mediaType ?? ""}`,
         {

@@ -1,5 +1,7 @@
 # Photon MCP Server
 
+[![Photon MCP server on Glama](https://glama.ai/mcp/servers/photon-hq/mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/photon-hq/mcp-server)
+
 Photon is enterprise-ready messaging infrastructure for AI agents across
 iMessage, WhatsApp, Telegram and SMS. This MCP server connects your MCP client
 to your Photon account, so your agent can set up projects, connect channels,

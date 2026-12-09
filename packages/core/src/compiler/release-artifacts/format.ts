@@ -89,7 +89,7 @@ function schemas(compiled: CompiledRelease) {
                   mediaType: representation.mediaType,
                   status: representation.status,
                 }
-              : { status: 204 }
+              : { status: representation.status }
           ),
         },
       ]

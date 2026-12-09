@@ -45,7 +45,7 @@ interface RuntimeSchema {
 }
 
 type RuntimeResponseWitness = Readonly<
-  | { readonly status: 204 }
+  | { readonly status: 202 | 204 }
   | {
       readonly mediaType: string;
       readonly status: number;
@@ -58,7 +58,7 @@ export type ActivatedExecution = Readonly<{
   readonly outputSchema: StandardSchemaWithJSON;
   readonly pinnedHeaders: ReleaseDocuments["pinnedHeaders"];
   readonly successRepresentations: readonly Readonly<
-    | { readonly status: 204 }
+    | { readonly status: 202 | 204 }
     | {
         readonly mediaType: string;
         readonly status: number;
@@ -268,13 +268,16 @@ function parseSchemas(value: unknown): Readonly<Record<string, RuntimeSchema>> {
       const responses: RuntimeResponseWitness[] = schema.responses.map(
         (witnessValue) => {
           const response = record(witnessValue, "release_schema_mismatch");
-          if (response.status === 204) {
+          if (
+            response.status === 204 ||
+            (response.status === 202 && !("mediaType" in response))
+          ) {
             exactKeys(
               response,
               bodylessResponseWitnessKeys,
               "release_schema_mismatch"
             );
-            return { status: 204 } as const;
+            return { status: response.status } as const;
           }
           exactKeys(response, responseWitnessKeys, "release_schema_mismatch");
           if (
@@ -514,7 +517,10 @@ function activateExecution(
         return fail("release_schema_mismatch");
       }
       if (!("schema" in representation)) {
-        return Object.freeze({ status: 204 } as const);
+        if ("mediaType" in witness) {
+          return fail("release_schema_mismatch");
+        }
+        return Object.freeze({ status: representation.status } as const);
       }
       if (
         !("mediaType" in witness) ||

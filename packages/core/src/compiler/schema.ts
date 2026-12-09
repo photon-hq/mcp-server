@@ -491,6 +491,16 @@ function outputSchema(
       cases.push(envelope(status));
       continue;
     }
+    if (
+      status === 202 &&
+      (response.content === undefined ||
+        Object.keys(object(response.content, "invalid_response_content"))
+          .length === 0)
+    ) {
+      representations.push({ status: 202 });
+      cases.push(envelope(status));
+      continue;
+    }
     const compiled = responseSchemas(status, response.content, components);
     representations.push(...compiled.representations);
     for (const [name, schema] of compiled.advertisedDefinitions) {

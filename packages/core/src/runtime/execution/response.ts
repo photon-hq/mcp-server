@@ -359,9 +359,15 @@ async function mapSuccessResponse(
       "success_status"
     );
   }
-  if (response.status === 204) {
+  const bodylessCandidate = candidates.find(
+    (candidate) => !("mediaType" in candidate)
+  );
+  if (
+    response.status === 204 ||
+    (response.status === 202 && bodylessCandidate !== undefined)
+  ) {
     if (
-      !candidates.some((candidate) => !("mediaType" in candidate)) ||
+      bodylessCandidate === undefined ||
       new Uint8Array(await response.arrayBuffer()).byteLength !== 0
     ) {
       return upstreamContractViolation(
