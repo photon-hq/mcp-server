@@ -9,7 +9,7 @@
     "photon",
     "imessage"
   ],
-  "homepage": "https://github.com/photon-hq/mcp-server/tree/main/packages/mcp#readme",
+  "homepage": "https://photon.codes/docs/beta/ai-tools/mcp",
   "bugs": "https://github.com/photon-hq/mcp-server/issues",
   "repository": {
     "type": "git",
