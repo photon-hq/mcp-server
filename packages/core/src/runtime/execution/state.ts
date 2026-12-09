@@ -124,12 +124,17 @@ async function continuation(
   hash: string,
   key?: string
 ): Promise<Result | undefined> {
-  // A 202 from an operation that links no getter is its final answer: the
-  // upstream accepted the request, and failing it would invite a retry of work
-  // that already happened.
+  // A 202 from an operation that links no getter or declares a bodyless 202 is
+  // its final answer: the upstream accepted the request with no handle to poll,
+  // and failing it would invite a retry of work that already happened.
+  const hasBodyless202 = request.execution.successRepresentations.some(
+    (representation) =>
+      representation.status === 202 && !("mediaType" in representation)
+  );
   if (
     response.status !== 202 ||
-    request.execution.capability.operationGetter === undefined
+    request.execution.capability.operationGetter === undefined ||
+    hasBodyless202
   ) {
     return;
   }

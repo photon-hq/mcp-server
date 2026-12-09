@@ -15,7 +15,7 @@ function fullMatch(pattern: RegExp, value: string): boolean {
 }
 
 export type SuccessRepresentation =
-  | Readonly<{ status: 204 }>
+  | Readonly<{ status: 202 | 204 }>
   | Readonly<{
       mediaType: string;
       schema: Readonly<Record<string, unknown>>;
@@ -57,7 +57,7 @@ export interface ReleaseDocuments {
 }
 
 const successRepresentationSchema = z.union([
-  z.object({ status: z.literal(204) }).strict(),
+  z.object({ status: z.union([z.literal(202), z.literal(204)]) }).strict(),
   z
     .object({
       mediaType: z.string(),
@@ -199,7 +199,7 @@ const capabilitySchema = z
       const key =
         "mediaType" in representation
           ? `${representation.status}:${normalizeSuccessMediaType(representation.mediaType)}`
-          : "204";
+          : String(representation.status);
       if (seen.has(key)) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
