@@ -501,7 +501,13 @@ const producerKeyDescription =
 describe("caller-supplied idempotency key", () => {
   const project = { id: "project-1", name: "Renamed" };
 
-  async function serveKeyed() {
+  async function serveKeyed({
+    answer = () => Response.json(project),
+    responses,
+  }: {
+    answer?: () => Response;
+    responses?: Record<string, unknown>;
+  } = {}) {
     const { checksum, payload } = await emitRuntimeRelease(
       compileRelease(
         makeCompileInput({
@@ -530,6 +536,7 @@ describe("caller-supplied idempotency key", () => {
                 },
               },
             ],
+            ...(responses === undefined ? {} : { responses }),
             summary: "Rename project",
           },
         })
@@ -541,7 +548,7 @@ describe("caller-supplied idempotency key", () => {
       {
         fetchUpstream: (request) => {
           upstream.push(request);
-          return Promise.resolve(Response.json(project));
+          return Promise.resolve(answer());
         },
       },
       Promise.resolve({ checksum, value: payload })
@@ -608,6 +615,34 @@ describe("caller-supplied idempotency key", () => {
     expect(
       upstream.map((request) => request.headers.get("idempotency-key"))
     ).toEqual([key]);
+  });
+
+  it.each([
+    [202, "Accepted."],
+    [204, "Renamed."],
+  ])("returns the key with a bodyless %i that fits the output schema", async (status, description) => {
+    const { send, tool } = await serveKeyed({
+      answer: () => new Response(null, { status }),
+      responses: { [String(status)]: { description } },
+    });
+    const reply = await send("tools/call", {
+      arguments: {
+        headers: { "Idempotency-Key": "retry-key-1" },
+        path: { projectId: "project-1" },
+      },
+      name: "renameProject",
+    });
+
+    expect(reply.result?.isError).toBeUndefined();
+    expect(reply.result?.structuredContent).toEqual({
+      idempotencyKey: "retry-key-1",
+      status,
+    });
+    expect(
+      new AjvJsonSchemaValidator().getValidator(tool.outputSchema)(
+        reply.result?.structuredContent
+      ).valid
+    ).toBe(true);
   });
 
   it("rejects a key that breaks the operation's key schema before calling the API", async () => {
