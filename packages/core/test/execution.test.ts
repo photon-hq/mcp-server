@@ -873,6 +873,26 @@ describe("capability execution lifecycle and responses", () => {
       stage: "response_body",
       upstreamStatus: 202,
     });
+
+    const getterLinkedExecution = executionFor({
+      ...projectCapability,
+      operationGetter: "getOperation",
+      outputSchema: {
+        additionalProperties: false,
+        properties: { status: { const: 202 } },
+        required: ["status"],
+        type: "object",
+      },
+      successRepresentations: [{ status: 202 }],
+    });
+    const linkedDeps = dependencies(new Response(null, { status: 202 }));
+    const linkedResult = await executeCapability(
+      { ...request("project-1"), execution: getterLinkedExecution },
+      linkedDeps.dependency
+    );
+    expect(linkedResult).toMatchObject({
+      structuredContent: { status: 202 },
+    });
   });
 
   it("still reports an error code to telemetry it no longer sends as structured content", async () => {
