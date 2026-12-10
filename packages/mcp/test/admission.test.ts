@@ -35,6 +35,27 @@ describe("restrictToOauthScopes", () => {
     });
   });
 
+  it("reads permissions stated only in security", () => {
+    const secured = (scope: string) => ({
+      operationId: "op",
+      security: [{ accountServiceKey: [] }, { oauth2: [scope] }],
+    });
+    const { excluded } = restrictToOauthScopes(
+      {
+        paths: {
+          "/v1/organizations/{organizationId}/ten-dlc/brands": {
+            get: secured("ten_dlc:read"),
+            post: secured("ten_dlc:write"),
+          },
+        },
+      },
+      ["ten_dlc:read"]
+    );
+    expect(excluded).toEqual([
+      "POST /v1/organizations/{organizationId}/ten-dlc/brands",
+    ]);
+  });
+
   it("disables first-party, unlisted and unannotated operations", () => {
     const { aggregate, excluded } = restrictToOauthScopes(
       {
