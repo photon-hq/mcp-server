@@ -433,7 +433,7 @@
             "$ref": "#/components/schemas/MessageId"
           },
           "metadata": {
-            "$ref": "#/components/schemas/ResourceMetadata"
+            "$ref": "#/components/schemas/OutboundEmailMessageMetadata"
           },
           "parentMessageId": {
             "$ref": "#/components/schemas/MessageId"
@@ -10352,7 +10352,7 @@
           },
           "userId": {
             "$ref": "#/components/schemas/UserId",
-            "description": "Photon User ID of the confirmed recipient."
+            "description": "Photon User ID of the recipient."
           }
         },
         "required": [
@@ -15589,24 +15589,8 @@
           }
         ]
       },
-      "DeleteTenDlcBrandBadRequestProblem": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/IdempotencyKeyRequiredProblem"
-          },
-          {
-            "$ref": "#/components/schemas/IdempotencyKeyInvalidProblem"
-          },
-          {
-            "$ref": "#/components/schemas/InvalidApiVersionProblem"
-          }
-        ]
-      },
       "DeleteTenDlcBrandConflictProblem": {
         "oneOf": [
-          {
-            "$ref": "#/components/schemas/IdempotencyConflictProblem"
-          },
           {
             "$ref": "#/components/schemas/InvalidLifecycleStateProblem"
           },
@@ -15668,9 +15652,6 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/ValidationFailedProblem"
-          },
-          {
-            "$ref": "#/components/schemas/IdempotencyKeyReusedProblem"
           },
           {
             "$ref": "#/components/schemas/UnsupportedEntityTypeProblem"
@@ -15942,7 +15923,7 @@
             "$ref": "#/components/schemas/MessageId"
           },
           "metadata": {
-            "$ref": "#/components/schemas/ResourceMetadata"
+            "$ref": "#/components/schemas/OutboundEmailMessageMetadata"
           },
           "parentMessageId": {
             "$ref": "#/components/schemas/MessageId"
@@ -17534,7 +17515,7 @@
             "$ref": "#/components/schemas/MessageId"
           },
           "metadata": {
-            "$ref": "#/components/schemas/ResourceMetadata"
+            "$ref": "#/components/schemas/OutboundEmailMessageMetadata"
           },
           "parentMessageId": {
             "$ref": "#/components/schemas/MessageId"
@@ -18340,10 +18321,114 @@
         ],
         "type": "object"
       },
+      "EmailComplaint": {
+        "additionalProperties": false,
+        "description": "One recipient complaint report about an outbound Email Message. recipient is present only when the send had exactly one envelope recipient, who is To or Cc, and is the sole reported candidate; even then a report can be unattributed.",
+        "properties": {
+          "feedbackType": {
+            "$ref": "#/components/schemas/EmailComplaintType"
+          },
+          "messageId": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "platform": {
+            "const": "email",
+            "type": "string"
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/ConfirmedRecipient"
+          },
+          "spaceId": {
+            "$ref": "#/components/schemas/SpaceId"
+          }
+        },
+        "required": [
+          "platform",
+          "messageId",
+          "spaceId",
+          "feedbackType"
+        ],
+        "type": "object"
+      },
+      "EmailComplaintReceivedEvent": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EmailEmailComplaintReceivedEvent"
+          }
+        ],
+        "x-photon-extension": {
+          "discriminator": "source",
+          "fallback": "#/$defs/UnknownEmailComplaintReceivedEvent",
+          "reserved": [
+            "email.photon"
+          ]
+        }
+      },
+      "EmailComplaintType": {
+        "description": "Normalized feedback type of a recipient's complaint report: abuse (spam), auth_failure (failed sender authentication), fraud, not_spam (reserved, not currently emitted), virus, other, or unknown when the report states no type (a complaint sent without a feedback report) or a type Photon does not recognize.",
+        "enum": [
+          "abuse",
+          "auth_failure",
+          "fraud",
+          "not_spam",
+          "virus",
+          "other",
+          "unknown"
+        ],
+        "type": "string"
+      },
       "EmailContentDisposition": {
         "enum": [
           "inline",
           "attachment"
+        ],
+        "type": "string"
+      },
+      "EmailDeliveryDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "dsnAction": {
+            "$ref": "#/components/schemas/EmailDsnAction"
+          },
+          "enhancedStatusCode": {
+            "description": "Enhanced mail system status code (RFC 3463), such as 5.1.1.",
+            "pattern": "^[245]\\.\\d{1,3}\\.\\d{1,3}$",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EmailDeliveryDiagnosticKind"
+          },
+          "occurredAt": {
+            "description": "When the reported delivery result occurred.",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "permanence": {
+            "$ref": "#/components/schemas/EmailDeliveryPermanence"
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/ConfirmedRecipient"
+          },
+          "smtpReplyCode": {
+            "description": "Three-digit SMTP reply code from the receiving mail system (RFC 5321), such as 550.",
+            "pattern": "^[245]\\d{2}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipient",
+          "occurredAt",
+          "kind",
+          "permanence"
+        ],
+        "type": "object"
+      },
+      "EmailDeliveryDiagnosticKind": {
+        "description": "bounce: a receiving mail system reported the recipient's delivery result. suppressed: delivery to the recipient was not attempted because the address is suppressed.",
+        "enum": [
+          "bounce",
+          "suppressed"
         ],
         "type": "string"
       },
@@ -18494,6 +18579,15 @@
           "source"
         ],
         "type": "object"
+      },
+      "EmailDeliveryPermanence": {
+        "description": "permanent: retrying the same address is not expected to succeed. transient: a later attempt can succeed. undetermined: the report does not say.",
+        "enum": [
+          "permanent",
+          "transient",
+          "undetermined"
+        ],
+        "type": "string"
       },
       "EmailDomainAlreadyConnectedProblem": {
         "additionalProperties": {
@@ -18836,6 +18930,111 @@
           "title",
           "type"
         ],
+        "type": "object"
+      },
+      "EmailDsnAction": {
+        "description": "Delivery status notification action for the recipient (RFC 3464).",
+        "enum": [
+          "failed",
+          "delayed",
+          "delivered",
+          "relayed",
+          "expanded"
+        ],
+        "type": "string"
+      },
+      "EmailEmailComplaintReceivedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "apiVersion": {
+            "const": "2026-07-01",
+            "type": "string"
+          },
+          "app_installation_id": {
+            "$ref": "#/components/schemas/AppInstallationId",
+            "description": "Public App installation ID. Present only on App webhook deliveries."
+          },
+          "data": {
+            "$ref": "#/components/schemas/EmailEmailComplaintReceivedEventData"
+          },
+          "id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "request": {
+            "$ref": "#/components/schemas/EventRequest",
+            "description": "Originating API request metadata. Present on events triggered by our API calls; absent on remote platform actions."
+          },
+          "source": {
+            "const": "email.photon",
+            "type": "string"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "type": {
+            "const": "email.complaint.received",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "apiVersion",
+          "source",
+          "timestamp",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EmailEmailComplaintReceivedEventData": {
+        "additionalProperties": false,
+        "properties": {
+          "object": {
+            "$ref": "#/components/schemas/EmailComplaint"
+          },
+          "organizationId": {
+            "$ref": "#/components/schemas/OrganizationId",
+            "description": "Public organization owning the event's project. May be absent on older events."
+          },
+          "projectId": {
+            "$ref": "#/components/schemas/ProjectId"
+          }
+        },
+        "required": [
+          "projectId",
+          "object"
+        ],
+        "type": "object"
+      },
+      "EmailFeedback": {
+        "additionalProperties": false,
+        "description": "Delivery feedback for an outbound Email Message: per-recipient delivery reports and recipient complaints. Declared only on outbound Email Messages; omitted when there is no feedback.",
+        "properties": {
+          "complaints": {
+            "description": "Complaint reports attributed to a visible recipient, one entry per recipient. Omitted when no report is attributed.",
+            "items": {
+              "$ref": "#/components/schemas/EmailRecipientComplaints"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "diagnostics": {
+            "description": "The latest delivery report for each visible recipient that has one. Omitted when there are none; Bcc recipients are never included.",
+            "items": {
+              "$ref": "#/components/schemas/EmailDeliveryDiagnostic"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "unattributedComplaintCount": {
+            "description": "Complaint reports that identify no visible recipient. Omitted when zero.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "EmailGroupContent": {
@@ -20501,6 +20700,36 @@
         "required": [
           "projectId",
           "object"
+        ],
+        "type": "object"
+      },
+      "EmailRecipientComplaints": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "Complaint reports attributed to this recipient.",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "feedbackType": {
+            "$ref": "#/components/schemas/EmailComplaintType"
+          },
+          "lastOccurredAt": {
+            "description": "When the latest attributed report occurred.",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/ConfirmedRecipient"
+          }
+        },
+        "required": [
+          "recipient",
+          "count",
+          "lastOccurredAt",
+          "feedbackType"
         ],
         "type": "object"
       },
@@ -22509,6 +22738,9 @@
             "$ref": "#/components/schemas/MessageNotifiedEvent"
           },
           {
+            "$ref": "#/components/schemas/EmailComplaintReceivedEvent"
+          },
+          {
             "$ref": "#/components/schemas/PlatformSendingPausedEvent"
           },
           {
@@ -22587,6 +22819,7 @@
             "message.updated",
             "message.deleted",
             "message.notified",
+            "email.complaint.received",
             "platform.sending.paused",
             "platform.sending.resumed",
             "platform.connection.status.changed",
@@ -23321,7 +23554,7 @@
             "$ref": "#/components/schemas/MessageId"
           },
           "metadata": {
-            "$ref": "#/components/schemas/ResourceMetadata"
+            "$ref": "#/components/schemas/OutboundEmailMessageMetadata"
           },
           "parentMessageId": {
             "$ref": "#/components/schemas/MessageId"
@@ -28965,51 +29198,15 @@
       },
       "GetTenDlcCampaignFeesResponse": {
         "additionalProperties": false,
+        "description": "What registering a campaign bills the organization.",
         "properties": {
           "campaignMonthly": {
-            "additionalProperties": false,
-            "description": "Billed each month for each campaign, starting when carriers approve it.",
-            "properties": {
-              "amount": {
-                "description": "The list price in major units of currency, as a decimal string such as \"20\" or \"15.50\". Tax is not included.",
-                "pattern": "^\\d+(\\.\\d+)?$",
-                "type": "string"
-              },
-              "currency": {
-                "description": "ISO 4217 currency code, such as USD.",
-                "type": "string"
-              },
-              "interval": {
-                "const": "monthly",
-                "type": "string"
-              }
-            },
-            "required": [
-              "amount",
-              "currency",
-              "interval"
-            ],
-            "type": "object"
+            "$ref": "#/components/schemas/TenDlcCampaignFee",
+            "description": "This organization's monthly fee for each campaign, set by its subscription. Billed each month for each campaign, starting when carriers approve it."
           },
           "campaignRegistration": {
-            "additionalProperties": false,
-            "description": "Charged when a campaign is registered, and again on every resubmission. Non-refundable.",
-            "properties": {
-              "amount": {
-                "description": "The list price in major units of currency, as a decimal string such as \"20\" or \"15.50\". Tax is not included.",
-                "pattern": "^\\d+(\\.\\d+)?$",
-                "type": "string"
-              },
-              "currency": {
-                "description": "ISO 4217 currency code, such as USD.",
-                "type": "string"
-              }
-            },
-            "required": [
-              "amount",
-              "currency"
-            ],
-            "type": "object"
+            "$ref": "#/components/schemas/TenDlcCampaignFee",
+            "description": "Charged when a campaign is registered, and again on every resubmission. Non-refundable."
           }
         },
         "required": [
@@ -44456,6 +44653,53 @@
           "title",
           "type"
         ],
+        "type": "object"
+      },
+      "OutboundEmailMessageMetadata": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "properties": {
+          "displayName": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "email": {
+            "$ref": "#/components/schemas/OutboundEmailMetadata"
+          },
+          "spam": {
+            "$ref": "#/components/schemas/SpamClassification"
+          }
+        },
+        "type": "object"
+      },
+      "OutboundEmailMetadata": {
+        "additionalProperties": false,
+        "properties": {
+          "contentDisposition": {
+            "$ref": "#/components/schemas/EmailContentDisposition"
+          },
+          "contentId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "feedback": {
+            "$ref": "#/components/schemas/EmailFeedback"
+          },
+          "originalHtml": {
+            "type": "string"
+          },
+          "related": {
+            "type": "boolean"
+          },
+          "sourceMediaType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ParticipantNotFoundProblem": {
@@ -61964,16 +62208,7 @@
             "type": "integer"
           },
           "status": {
-            "enum": [
-              "not_requested",
-              "delivery_pending",
-              "sent",
-              "verified",
-              "expired",
-              "failed",
-              "locked"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/TenDlcBrandOtpStatus"
           }
         },
         "required": [
@@ -61985,6 +62220,18 @@
         "x-photon-resource": {
           "type": "ten-dlc.brand-otp"
         }
+      },
+      "TenDlcBrandOtpStatus": {
+        "enum": [
+          "not_requested",
+          "delivery_pending",
+          "sent",
+          "verified",
+          "expired",
+          "failed",
+          "locked"
+        ],
+        "type": "string"
       },
       "TenDlcBrandProfile": {
         "oneOf": [
@@ -62551,6 +62798,27 @@
         },
         "required": [
           "message"
+        ],
+        "type": "object"
+      },
+      "TenDlcCampaignFee": {
+        "additionalProperties": false,
+        "description": "A campaign fee in cents of its currency.",
+        "properties": {
+          "amountCentsDecimal": {
+            "description": "The fee in cents of currency, as an exact decimal string without exponent notation: \"2000\" is $20.00. A price below one cent keeps its fraction: \"0.75\" is $0.0075. Tax is not included.",
+            "pattern": "^\\d+(?:\\.\\d+)?$",
+            "type": "string"
+          },
+          "currency": {
+            "description": "ISO 4217 currency code, such as USD.",
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amountCentsDecimal",
+          "currency"
         ],
         "type": "object"
       },
@@ -63895,6 +64163,56 @@
         },
         "required": [
           "type"
+        ],
+        "type": "object"
+      },
+      "UnknownEmailComplaintReceivedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "apiVersion": {
+            "const": "2026-07-01",
+            "type": "string"
+          },
+          "app_installation_id": {
+            "$ref": "#/components/schemas/AppInstallationId",
+            "description": "Public App installation ID. Present only on App webhook deliveries."
+          },
+          "data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "$ref": "#/components/schemas/EventId"
+          },
+          "request": {
+            "$ref": "#/components/schemas/EventRequest",
+            "description": "Originating API request metadata. Present on events triggered by our API calls; absent on remote platform actions."
+          },
+          "source": {
+            "$ref": "#/components/schemas/EventSource"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+            "type": "string"
+          },
+          "type": {
+            "const": "email.complaint.received",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "apiVersion",
+          "source",
+          "timestamp",
+          "data"
         ],
         "type": "object"
       },
@@ -148090,593 +148408,9 @@
         ]
       }
     },
-    "/v1/organizations/{organizationId}/transfer-ownership": {
-      "post": {
-        "description": "Makes another active member the Owner and turns the current Owner into a Member. Only the Owner can call it, with account credentials and an optional Idempotency-Key header. Send the organization's current version, not a membership version, as expectedVersion; a stale version or naming yourself returns 409. Completed outcomes are kept for each Idempotency-Key for at least 24 hours from completion and not extended by retries.",
-        "operationId": "transferOrganizationOwnership",
-        "parameters": [
-          {
-            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
-            "in": "header",
-            "name": "Photon-Version",
-            "required": false,
-            "schema": {
-              "$ref": "#/components/schemas/PhotonVersion"
-            }
-          },
-          {
-            "description": "Identifies one logical mutation across retries.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "maxLength": 255,
-              "minLength": 1,
-              "pattern": "^[\\x21-\\x7e]{1,255}$",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The organization's ID (pho_org_...).",
-            "in": "path",
-            "name": "organizationId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TransferOrganizationOwnershipRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransferOrganizationOwnershipResponse"
-                }
-              }
-            },
-            "description": "Committed transfer; expectedVersion is the organization version.",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Idempotent-Replayed": {
-                "$ref": "#/components/headers/Idempotent-Replayed"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "Photon-Version": {
-                "description": "The selected API contract date, also returned on errors after selection.",
-                "schema": {
-                  "$ref": "#/components/schemas/PhotonVersion"
-                }
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransferOrganizationOwnershipBadRequestProblem"
-                }
-              }
-            },
-            "description": "INVALID_ARGUMENT: Invalid Argument; INVALID_API_VERSION: Invalid API Version; IDEMPOTENCY_KEY_INVALID: Idempotency Key Invalid",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
-                }
-              }
-            },
-            "description": "NOT_AUTHENTICATED: Not Authenticated",
-            "headers": {
-              "Link": {
-                "description": "Optional related resources.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit": {
-                "description": "Optional rate limit information.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit-Policy": {
-                "description": "Optional rate limit policy.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Retry-After": {
-                "description": "Optional retry delay or HTTP date.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "WWW-Authenticate": {
-                "required": true,
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Request-ID": {
-                "description": "Application request identifier.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransferOrganizationOwnershipForbiddenProblem"
-                }
-              }
-            },
-            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
-            "headers": {
-              "Deprecation": {
-                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
-                "schema": {
-                  "pattern": "^@-?[0-9]+$",
-                  "type": "string"
-                }
-              },
-              "Link": {
-                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit": {
-                "description": "Current rate-limit state.\n\nOptional rate limit information.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit-Policy": {
-                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Retry-After": {
-                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Sunset": {
-                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
-                "schema": {
-                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
-                  "type": "string"
-                }
-              },
-              "X-Request-ID": {
-                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Trace-ID": {
-                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
-                "schema": {
-                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OrganizationMemberNotFoundProblem"
-                }
-              }
-            },
-            "description": "ORGANIZATION_MEMBER_NOT_FOUND: Organization Member Not Found",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransferOrganizationOwnershipConflictProblem"
-                }
-              }
-            },
-            "description": "ACCOUNT_CLOSING: Account Is Closing; ORGANIZATION_VERSION_CONFLICT: Organization Version Conflict; ORGANIZATION_TRANSFER_TO_SELF: Choose Another Organization Owner; ORGANIZATION_OWNER_INVARIANT: Organization Ownership Requires Recovery; ORGANIZATION_OWNER_PROTECTED: Organization Owner Protected; ORGANIZATION_SELF_MANAGEMENT_FORBIDDEN: Use Leave Organization; ORGANIZATION_MEMBERSHIP_VERSION_CONFLICT: Organization Membership Version Conflict; ORGANIZATION_MEMBER_REMOVED: Organization Member Removed; ORGANIZATION_RECOVERY_REQUIRED: Organization Recovery Required; ORGANIZATION_AUTH_POLICY_CHANGED: Organization Authentication Policy Changed; ORGANIZATION_UNAVAILABLE: Organization Unavailable; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          },
-          "410": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
-                }
-              }
-            },
-            "description": "RETIRED_API_VERSION: Retired API Version",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransferOrganizationOwnershipUnprocessableEntityProblem"
-                }
-              }
-            },
-            "description": "VALIDATION_FAILED: Request Validation Failed; IDEMPOTENCY_KEY_REUSED: Idempotency Key Reused",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InternalErrorProblem"
-                }
-              }
-            },
-            "description": "INTERNAL_ERROR: Internal Server Error",
-            "headers": {
-              "Link": {
-                "description": "Optional related resources.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit": {
-                "description": "Optional rate limit information.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit-Policy": {
-                "description": "Optional rate limit policy.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Retry-After": {
-                "description": "Optional retry delay or HTTP date.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Request-ID": {
-                "description": "Application request identifier.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "502": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UpstreamFailureProblem"
-                }
-              }
-            },
-            "description": "UPSTREAM_FAILURE: Upstream Service Failure",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransferOrganizationOwnershipServiceUnavailableProblem"
-                }
-              }
-            },
-            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable; IDEMPOTENCY_UNAVAILABLE: Idempotency Unavailable\n\nUPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
-            "headers": {
-              "Deprecation": {
-                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
-                "schema": {
-                  "pattern": "^@-?[0-9]+$",
-                  "type": "string"
-                }
-              },
-              "Link": {
-                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit": {
-                "description": "Current rate-limit state.\n\nOptional rate limit information.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "RateLimit-Policy": {
-                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Retry-After": {
-                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Sunset": {
-                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
-                "schema": {
-                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
-                  "type": "string"
-                }
-              },
-              "X-Request-ID": {
-                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "X-Trace-ID": {
-                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
-                "schema": {
-                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "504": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransferOrganizationOwnershipGatewayTimeoutProblem"
-                }
-              }
-            },
-            "description": "UPSTREAM_TIMEOUT: Upstream Service Timeout; REQUEST_TIMEOUT: Request Timeout",
-            "headers": {
-              "Deprecation": {
-                "$ref": "#/components/headers/Deprecation"
-              },
-              "Link": {
-                "$ref": "#/components/headers/Link"
-              },
-              "RateLimit": {
-                "$ref": "#/components/headers/RateLimit"
-              },
-              "RateLimit-Policy": {
-                "$ref": "#/components/headers/RateLimit-Policy"
-              },
-              "Retry-After": {
-                "$ref": "#/components/headers/Retry-After"
-              },
-              "Sunset": {
-                "$ref": "#/components/headers/Sunset"
-              },
-              "X-Request-ID": {
-                "$ref": "#/components/headers/X-Request-ID"
-              },
-              "X-Trace-ID": {
-                "$ref": "#/components/headers/X-Trace-ID"
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "accountServiceKey": []
-          }
-        ],
-        "summary": "Transfer organization ownership to an existing member",
-        "tags": [
-          "Organization Members"
-        ],
-        "x-photon-behavior": {
-          "destructive": true,
-          "idempotent": false,
-          "openWorld": false,
-          "readOnly": false
-        },
-        "x-photon-mcp": {
-          "enabled": false
-        },
-        "x-required-permissions": [
-          "organization:transfer"
-        ]
-      }
-    },
-    "/v1/organizations/{organization_id}/10dlc/brands": {
+    "/v1/organizations/{organizationId}/ten-dlc/brands": {
       "get": {
-        "description": "Lists the selected organization's 10DLC brands, a page at a time. Use status to filter the result, and pageSize and pageToken to page through it: pass the nextPageToken of one page as the pageToken of the next, until a page has no nextPageToken. Entries use a brand summary representation (identifier, display name, profile type, entity type when present, status and timestamps) rather than the full redacted brand; use getTenDlcBrand to read a brand's redacted registration details. Supply organization_id for the organization that owns the registration.",
+        "description": "Lists the selected organization's 10DLC brands, a page at a time. Use status to filter the result, and pageSize and pageToken to page through it: pass the nextPageToken of one page as the pageToken of the next, until a page has no nextPageToken. Entries use a brand summary representation (identifier, display name, profile type, entity type when present, status and timestamps) rather than the full redacted brand; use getTenDlcBrand to read a brand's redacted registration details. Supply organizationId for the organization that owns the registration.",
         "operationId": "listTenDlcBrands",
         "parameters": [
           {
@@ -148691,7 +148425,7 @@
           {
             "description": "The organization that owns the brands.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -149335,10 +149069,7 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
-        },
-        "x-required-permissions": [
-          "ten_dlc:read"
-        ]
+        }
       },
       "post": {
         "description": "Registers an encrypted US 10DLC brand. Registration is free, but it is refused with 402 before anything is created when the organization has no payment method on file, or has an invoice overdue 7 days or more or a disputed payment. Registration starts immediately and consumes one of the organization's rolling registration slots; deleting the brand later does not return the slot. The response is redacted; EIN and phone are write-only and represented only by their last four characters. Poll the URL in Location while status is submitting or submitted.",
@@ -149368,7 +149099,7 @@
           {
             "description": "The organization that registers the brand.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -150111,15 +149842,12 @@
           "idempotent": false,
           "openWorld": true,
           "readOnly": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/brands/{brandId}": {
+    "/v1/organizations/{organizationId}/ten-dlc/brands/{brandId}": {
       "delete": {
-        "description": "Deletes a brand whose registration was never verified: one in status otp_required or action_required that has no campaigns. The deletion is final once this returns; the brand is no longer listed, and every route addressing its ID returns BRAND_NOT_FOUND. A deleted brand still counts toward the organization's rolling registration limit.",
+        "description": "Deletes a brand whose registration was never verified: one in status otp_required or action_required that has no campaigns. The deletion is final once this returns; the brand is no longer listed, and every route addressing its ID returns BRAND_NOT_FOUND. Deleting a brand that is already deleted also returns BRAND_NOT_FOUND, so a client that retries after a lost response can treat it as done. A deleted brand still counts toward the organization's rolling registration limit.",
         "operationId": "deleteTenDlcBrand",
         "parameters": [
           {
@@ -150129,18 +149857,6 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PhotonVersion"
-            }
-          },
-          {
-            "description": "Identifies one logical mutation across retries.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 255,
-              "minLength": 1,
-              "pattern": "^[\\x21-\\x7e]{1,255}$",
-              "type": "string"
             }
           },
           {
@@ -150156,7 +149872,7 @@
           {
             "description": "The organization that owns the brand registration.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -150207,11 +149923,11 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeleteTenDlcBrandBadRequestProblem"
+                  "$ref": "#/components/schemas/InvalidApiVersionProblem"
                 }
               }
             },
-            "description": "IDEMPOTENCY_KEY_REQUIRED: Idempotency Key Required; IDEMPOTENCY_KEY_INVALID: Idempotency Key Invalid; INVALID_API_VERSION: Invalid API Version",
+            "description": "INVALID_API_VERSION: Invalid API Version",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -150406,7 +150122,7 @@
                 }
               }
             },
-            "description": "IDEMPOTENCY_CONFLICT: Idempotency Conflict; INVALID_LIFECYCLE_STATE: Invalid Lifecycle State; ORGANIZATION_CLOSING: Organization is closing; BRAND_HAS_CAMPAIGNS: Brand Has Campaigns",
+            "description": "INVALID_LIFECYCLE_STATE: Invalid Lifecycle State; ORGANIZATION_CLOSING: Organization is closing; BRAND_HAS_CAMPAIGNS: Brand Has Campaigns",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -150523,7 +150239,7 @@
                 }
               }
             },
-            "description": "VALIDATION_FAILED: Request Validation Failed; IDEMPOTENCY_KEY_REUSED: Idempotency Key Reused; UNSUPPORTED_ENTITY_TYPE: Unsupported Entity Type; PHONE_NOT_SMS_CAPABLE: Phone Is Not SMS Capable",
+            "description": "VALIDATION_FAILED: Request Validation Failed; UNSUPPORTED_ENTITY_TYPE: Unsupported Entity Type; PHONE_NOT_SMS_CAPABLE: Phone Is Not SMS Capable",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -150832,13 +150548,10 @@
           "idempotent": true,
           "openWorld": true,
           "readOnly": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       },
       "get": {
-        "description": "Returns the redacted registration record for brandId within the selected organization. Use this representation to inspect registration state; it does not return every sensitive field originally submitted when the brand was registered. Supply organization_id for the organization that owns the registration.",
+        "description": "Returns the redacted registration record for brandId within the selected organization. Use this representation to inspect registration state; it does not return every sensitive field originally submitted when the brand was registered. Supply organizationId for the organization that owns the registration.",
         "operationId": "getTenDlcBrand",
         "parameters": [
           {
@@ -150863,7 +150576,7 @@
           {
             "description": "The organization that owns the brand registration.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -151518,10 +151231,7 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
-        },
-        "x-required-permissions": [
-          "ten_dlc:read"
-        ]
+        }
       },
       "patch": {
         "description": "Updates a brand with a JSON Merge Patch of its profile: the fields the body names change, address merges field by field, and the rest keep their values. A PATCH containing only supportEmail commits synchronously. Registry-facing and mixed changes use a durable correction: the complete revised profile becomes active atomically once the registry applies it, and if registration then fails the brand reports action_required with that profile and its failureReasons. On a brand whose registration was not accepted, the same PATCH fixes and resubmits it; resubmitting unchanged details returns REGISTRATION_DETAILS_UNCHANGED. A brand's profile type is immutable.",
@@ -151561,7 +151271,7 @@
           {
             "description": "The organization that owns the brand registration.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -152310,13 +152020,10 @@
           "idempotent": false,
           "openWorld": true,
           "readOnly": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/brands/{brandId}/campaigns": {
+    "/v1/organizations/{organizationId}/ten-dlc/brands/{brandId}/campaigns": {
       "post": {
         "description": "Creates a campaign for an organization-owned brand, charges the non-refundable registration amount, and submits automatically after brand verification and qualification. The selected use cases are immutable after submission. Replay a pending request with the same body and Idempotency-Key.",
         "operationId": "createTenDlcCampaign",
@@ -152343,7 +152050,7 @@
           {
             "description": "The organization that owns the brand.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -153104,15 +152811,12 @@
           "idempotent": false,
           "openWorld": true,
           "readOnly": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/brands/{brandId}/otp": {
+    "/v1/organizations/{organizationId}/ten-dlc/brands/{brandId}/otp": {
       "get": {
-        "description": "Returns the redacted one-time-password verification state for an organization-owned brand. OTP verification applies only to sole-proprietor brands. Reading this endpoint does not request another code or verify a supplied code; use the trigger and verification operations for those actions. Supply organization_id for the organization that owns the registration.",
+        "description": "Returns the redacted one-time-password verification state for an organization-owned brand. OTP verification applies only to sole-proprietor brands. Reading this endpoint does not request another code or verify a supplied code; use the trigger and verification operations for those actions. Supply organizationId for the organization that owns the registration.",
         "operationId": "getTenDlcBrandOtp",
         "parameters": [
           {
@@ -153137,7 +152841,7 @@
           {
             "description": "The organization that owns the brand registration.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -153792,13 +153496,10 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
-        },
-        "x-required-permissions": [
-          "ten_dlc:read"
-        ]
+        }
       },
       "post": {
-        "description": "Requests delivery of a verification code for an organization-owned sole-proprietor brand. A 202 response acknowledges the delivery request and does not mean the brand has been verified. Inspect the OTP status and submit the received code through verifyTenDlcBrandOtp. Requests may be rate limited. Supply the required Idempotency-Key header. Supply organization_id for the organization that owns the registration.",
+        "description": "Requests delivery of a verification code for an organization-owned sole-proprietor brand. A 202 response acknowledges the delivery request and does not mean the brand has been verified. Inspect the OTP status and submit the received code through verifyTenDlcBrandOtp. Requests may be rate limited. Supply the required Idempotency-Key header. Supply organizationId for the organization that owns the registration.",
         "operationId": "triggerTenDlcBrandOtp",
         "parameters": [
           {
@@ -153835,7 +153536,7 @@
           {
             "description": "The organization that owns the brand registration.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -154529,13 +154230,10 @@
           "idempotent": false,
           "openWorld": true,
           "readOnly": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       },
       "put": {
-        "description": "Submits otpPin for the selected organization-owned sole-proprietor brand and returns its updated, redacted verification state. A rejected code, a locked verification flow, or rate limiting is reported as an error; read the current OTP status before deciding whether to request another code. Supply the required Idempotency-Key header. Supply organization_id for the organization that owns the registration.",
+        "description": "Submits otpPin for the selected organization-owned sole-proprietor brand and returns its updated, redacted verification state. A rejected code, a locked verification flow, or rate limiting is reported as an error; read the current OTP status before deciding whether to request another code. Supply the required Idempotency-Key header. Supply organizationId for the organization that owns the registration.",
         "operationId": "verifyTenDlcBrandOtp",
         "parameters": [
           {
@@ -154572,7 +154270,7 @@
           {
             "description": "The organization that owns the brand registration.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -155268,13 +154966,10 @@
         },
         "x-photon-mcp": {
           "enabled": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/campaign-use-cases": {
+    "/v1/organizations/{organizationId}/ten-dlc/campaign-use-cases": {
       "get": {
         "description": "Returns the selectable messaging purposes and the allowed selection count. Campaign registration types are derived automatically from the brand profile and selected purposes.",
         "operationId": "listTenDlcCampaignUseCases",
@@ -155291,7 +154986,7 @@
           {
             "description": "The organization the request is made for. Every organization gets the same catalog.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -155907,15 +155602,12 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
-        },
-        "x-required-permissions": [
-          "ten_dlc:read"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/campaigns": {
+    "/v1/organizations/{organizationId}/ten-dlc/campaigns": {
       "get": {
-        "description": "Lists 10DLC campaigns visible within the selected organization. Filter by brandId, status or useCases, and use pageSize and pageToken to page through the result: pass the nextPageToken of one page as the pageToken of the next, until a page has no nextPageToken. The result describes campaign registration state; listing a campaign does not submit or modify it. Supply organization_id for the organization that owns the registration.",
+        "description": "Lists 10DLC campaigns visible within the selected organization. Filter by brandId, status or useCases, and use pageSize and pageToken to page through the result: pass the nextPageToken of one page as the pageToken of the next, until a page has no nextPageToken. The result describes campaign registration state; listing a campaign does not submit or modify it. Supply organizationId for the organization that owns the registration.",
         "operationId": "listTenDlcCampaigns",
         "parameters": [
           {
@@ -155930,7 +155622,7 @@
           {
             "description": "The organization that owns the campaigns.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -156591,15 +156283,12 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
-        },
-        "x-required-permissions": [
-          "ten_dlc:read"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/campaigns/{campaignId}": {
+    "/v1/organizations/{organizationId}/ten-dlc/campaigns/{campaignId}": {
       "get": {
-        "description": "Returns the registration record and current state of campaignId within the selected organization. This is the read operation for observing a campaign after registration or correction; a successful read does not itself indicate that registration has been approved. Supply organization_id for the organization that owns the registration.",
+        "description": "Returns the registration record and current state of campaignId within the selected organization. This is the read operation for observing a campaign after registration or correction; a successful read does not itself indicate that registration has been approved. Supply organizationId for the organization that owns the registration.",
         "operationId": "getTenDlcCampaign",
         "parameters": [
           {
@@ -156624,7 +156313,7 @@
           {
             "description": "The organization that owns the campaign.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -157235,10 +156924,7 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
-        },
-        "x-required-permissions": [
-          "ten_dlc:read"
-        ]
+        }
       },
       "patch": {
         "description": "Updates the campaign fields the body names, as a JSON Merge Patch: an omitted field keeps its value, and null removes embeddedLinkSample. If-Match must carry the ETag from your latest read of the campaign. Name changes are local and allowed in every state. Eligible rejected campaigns save content locally until resubmit. Ready campaigns allow asynchronous sample changes. Other states lock campaign content.",
@@ -157266,7 +156952,7 @@
           {
             "description": "The organization that owns the campaign.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -158166,13 +157852,10 @@
           "idempotent": false,
           "openWorld": true,
           "readOnly": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/campaigns/{campaignId}/resubmit": {
+    "/v1/organizations/{organizationId}/ten-dlc/campaigns/{campaignId}/resubmit": {
       "post": {
         "description": "Resubmits saved campaign corrections, with an optional appeal explanation. An explanation is required when content has not changed. If-Match must carry the ETag from your latest read of the campaign. Each accepted resubmission incurs the existing non-refundable registration amount. Replay pending requests with the same body, If-Match and Idempotency-Key.",
         "operationId": "resubmitTenDlcCampaign",
@@ -158199,7 +157882,7 @@
           {
             "description": "The organization that owns the campaign.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -159048,15 +158731,12 @@
           "idempotent": false,
           "openWorld": true,
           "readOnly": false
-        },
-        "x-required-permissions": [
-          "ten_dlc:write"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/campaigns/{campaignId}/review-history": {
+    "/v1/organizations/{organizationId}/ten-dlc/campaigns/{campaignId}/review-history": {
       "get": {
-        "description": "Returns observed review-state changes for an organization-owned campaign, ordered newest first. Navigate the result with pageSize and pageToken. The history records changes already observed by Photon; it does not initiate a new review or resubmit the campaign. Supply organization_id for the organization that owns the registration.",
+        "description": "Returns observed review-state changes for an organization-owned campaign, ordered newest first. Navigate the result with pageSize and pageToken. The history records changes already observed by Photon; it does not initiate a new review or resubmit the campaign. Supply organizationId for the organization that owns the registration.",
         "operationId": "listTenDlcCampaignReviewHistory",
         "parameters": [
           {
@@ -159081,7 +158761,7 @@
           {
             "description": "The organization that owns the campaign.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -159756,15 +159436,12 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
-        },
-        "x-required-permissions": [
-          "ten_dlc:read"
-        ]
+        }
       }
     },
-    "/v1/organizations/{organization_id}/10dlc/fees": {
+    "/v1/organizations/{organizationId}/ten-dlc/fees": {
       "get": {
-        "description": "Returns what registering a campaign bills the selected organization: the non-refundable registration fee, charged again on every resubmission, and the monthly fee each campaign bills from carrier approval. Amounts are list prices read from billing; tax is not included. Show them before creating or resubmitting a campaign.",
+        "description": "Returns what registering a campaign bills the selected organization: the non-refundable registration fee, charged again on every resubmission, and this organization's monthly fee for each campaign, billed from carrier approval. Amounts are in cents and exclude tax. Show them before creating or resubmitting a campaign.",
         "operationId": "getTenDlcCampaignFees",
         "parameters": [
           {
@@ -159779,7 +159456,7 @@
           {
             "description": "The organization the fees are quoted for.",
             "in": "path",
-            "name": "organization_id",
+            "name": "organizationId",
             "required": true,
             "schema": {
               "pattern": "^pho_org_[0-9a-z]{26}$",
@@ -160434,9 +160111,590 @@
           "idempotent": true,
           "openWorld": false,
           "readOnly": true
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/transfer-ownership": {
+      "post": {
+        "description": "Makes another active member the Owner and turns the current Owner into a Member. Only the Owner can call it, with account credentials and an optional Idempotency-Key header. Send the organization's current version, not a membership version, as expectedVersion; a stale version or naming yourself returns 409. Completed outcomes are kept for each Idempotency-Key for at least 24 hours from completion and not extended by retries.",
+        "operationId": "transferOrganizationOwnership",
+        "parameters": [
+          {
+            "description": "Selects the API contract date. Without it, the request is served as 2026-07-01.",
+            "in": "header",
+            "name": "Photon-Version",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PhotonVersion"
+            }
+          },
+          {
+            "description": "Identifies one logical mutation across retries.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "maxLength": 255,
+              "minLength": 1,
+              "pattern": "^[\\x21-\\x7e]{1,255}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The organization's ID (pho_org_...).",
+            "in": "path",
+            "name": "organizationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferOrganizationOwnershipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOrganizationOwnershipResponse"
+                }
+              }
+            },
+            "description": "Committed transfer; expectedVersion is the organization version.",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Idempotent-Replayed": {
+                "$ref": "#/components/headers/Idempotent-Replayed"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "Photon-Version": {
+                "description": "The selected API contract date, also returned on errors after selection.",
+                "schema": {
+                  "$ref": "#/components/schemas/PhotonVersion"
+                }
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOrganizationOwnershipBadRequestProblem"
+                }
+              }
+            },
+            "description": "INVALID_ARGUMENT: Invalid Argument; INVALID_API_VERSION: Invalid API Version; IDEMPOTENCY_KEY_INVALID: Idempotency Key Invalid",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotAuthenticatedProblem"
+                }
+              }
+            },
+            "description": "NOT_AUTHENTICATED: Not Authenticated",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "WWW-Authenticate": {
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOrganizationOwnershipForbiddenProblem"
+                }
+              }
+            },
+            "description": "FORBIDDEN: Forbidden; RESOURCE_MISMATCH: Resource Mismatch\n\nFORBIDDEN: Forbidden; INSUFFICIENT_SCOPE: Insufficient Scope; ORGANIZATION_SSO_REQUIRED: Organization SSO Required",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationMemberNotFoundProblem"
+                }
+              }
+            },
+            "description": "ORGANIZATION_MEMBER_NOT_FOUND: Organization Member Not Found",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOrganizationOwnershipConflictProblem"
+                }
+              }
+            },
+            "description": "ACCOUNT_CLOSING: Account Is Closing; ORGANIZATION_VERSION_CONFLICT: Organization Version Conflict; ORGANIZATION_TRANSFER_TO_SELF: Choose Another Organization Owner; ORGANIZATION_OWNER_INVARIANT: Organization Ownership Requires Recovery; ORGANIZATION_OWNER_PROTECTED: Organization Owner Protected; ORGANIZATION_SELF_MANAGEMENT_FORBIDDEN: Use Leave Organization; ORGANIZATION_MEMBERSHIP_VERSION_CONFLICT: Organization Membership Version Conflict; ORGANIZATION_MEMBER_REMOVED: Organization Member Removed; ORGANIZATION_RECOVERY_REQUIRED: Organization Recovery Required; ORGANIZATION_AUTH_POLICY_CHANGED: Organization Authentication Policy Changed; ORGANIZATION_UNAVAILABLE: Organization Unavailable; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetiredApiVersionProblem"
+                }
+              }
+            },
+            "description": "RETIRED_API_VERSION: Retired API Version",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOrganizationOwnershipUnprocessableEntityProblem"
+                }
+              }
+            },
+            "description": "VALIDATION_FAILED: Request Validation Failed; IDEMPOTENCY_KEY_REUSED: Idempotency Key Reused",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalErrorProblem"
+                }
+              }
+            },
+            "description": "INTERNAL_ERROR: Internal Server Error",
+            "headers": {
+              "Link": {
+                "description": "Optional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Optional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Optional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Optional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Application request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamFailureProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_FAILURE: Upstream Service Failure",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOrganizationOwnershipServiceUnavailableProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_UNAVAILABLE: Upstream Service Unavailable; IDEMPOTENCY_UNAVAILABLE: Idempotency Unavailable\n\nUPSTREAM_UNAVAILABLE: Upstream Service Unavailable",
+            "headers": {
+              "Deprecation": {
+                "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
+                "schema": {
+                  "pattern": "^@-?[0-9]+$",
+                  "type": "string"
+                }
+              },
+              "Link": {
+                "description": "Links related to lifecycle or remediation documentation.\n\nOptional related resources.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit": {
+                "description": "Current rate-limit state.\n\nOptional rate limit information.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Rate-limit policy applied by the gateway.\n\nOptional rate limit policy.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Delay before retrying, in seconds or as an HTTP date.\n\nOptional retry delay or HTTP date.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Sunset": {
+                "description": "RFC 8594 HTTP-date (IMF-fixdate) after which the operation may become unavailable, for example `Thu, 31 Dec 2026 23:59:59 GMT`.",
+                "schema": {
+                  "pattern": "^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT$",
+                  "type": "string"
+                }
+              },
+              "X-Request-ID": {
+                "description": "Identifier for this HTTP attempt.\n\nApplication request identifier.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Trace-ID": {
+                "description": "Trace ID of this request. Sent alongside X-Request-ID when a middleware published a trace ID for the request.",
+                "schema": {
+                  "pattern": "^(?!0{32}$)[0-9a-f]{32}$",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOrganizationOwnershipGatewayTimeoutProblem"
+                }
+              }
+            },
+            "description": "UPSTREAM_TIMEOUT: Upstream Service Timeout; REQUEST_TIMEOUT: Request Timeout",
+            "headers": {
+              "Deprecation": {
+                "$ref": "#/components/headers/Deprecation"
+              },
+              "Link": {
+                "$ref": "#/components/headers/Link"
+              },
+              "RateLimit": {
+                "$ref": "#/components/headers/RateLimit"
+              },
+              "RateLimit-Policy": {
+                "$ref": "#/components/headers/RateLimit-Policy"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "Sunset": {
+                "$ref": "#/components/headers/Sunset"
+              },
+              "X-Request-ID": {
+                "$ref": "#/components/headers/X-Request-ID"
+              },
+              "X-Trace-ID": {
+                "$ref": "#/components/headers/X-Trace-ID"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "accountServiceKey": []
+          }
+        ],
+        "summary": "Transfer organization ownership to an existing member",
+        "tags": [
+          "Organization Members"
+        ],
+        "x-photon-behavior": {
+          "destructive": true,
+          "idempotent": false,
+          "openWorld": false,
+          "readOnly": false
+        },
+        "x-photon-mcp": {
+          "enabled": false
         },
         "x-required-permissions": [
-          "ten_dlc:read"
+          "organization:transfer"
         ]
       }
     },
