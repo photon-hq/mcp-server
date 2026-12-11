@@ -657,10 +657,23 @@ function operationId(operation: Readonly<JsonObject>): string {
     : fail("missing_operation_id");
 }
 
+// ADS-0011 states an operation's permissions in its security requirements;
+// x-required-permissions is read only for contracts that predate that.
 export function operationPermissions(
   operation: Readonly<JsonObject>
 ): readonly string[] {
-  const value = operation["x-required-permissions"];
+  const { security } = operation;
+  const stated = Array.isArray(security)
+    ? [
+        ...new Set(
+          security.flatMap((requirement) =>
+            isObject(requirement) ? Object.values(requirement).flat() : []
+          )
+        ),
+      ]
+    : [];
+  const value =
+    stated.length > 0 ? stated : operation["x-required-permissions"];
   if (value === undefined) {
     return [];
   }

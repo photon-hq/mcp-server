@@ -2100,6 +2100,33 @@ describe("compileRelease", () => {
     expect(result.registry).toEqual([]);
   });
 
+  it("reads permissions from security requirements before x-required-permissions", () => {
+    const permissions = (operation: Record<string, unknown>) =>
+      capability(compileRelease(makeCompileInput({ operation })))
+        .requiredPermissions;
+
+    expect(
+      permissions({
+        security: [{ accountServiceKey: [] }, { oauth2: ["ten_dlc:write"] }],
+      })
+    ).toEqual(["ten_dlc:write"]);
+    expect(
+      permissions({
+        security: [
+          { projectApiKey: ["platforms:read"] },
+          { oauth2: ["platforms:read"] },
+        ],
+        "x-required-permissions": ["projects:read"],
+      })
+    ).toEqual(["platforms:read"]);
+    expect(
+      permissions({
+        security: [{ accountServiceKey: [] }],
+        "x-required-permissions": ["projects:read"],
+      })
+    ).toEqual(["projects:read"]);
+  });
+
   it("derives annotations, permissions, and stable descriptions", () => {
     const result = compileRelease(
       makeCompileInput({
