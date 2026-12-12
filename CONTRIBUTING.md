@@ -68,8 +68,13 @@ document, keeps the operations producers have not excluded with
 `x-photon-mcp: { enabled: false }`, and emits a checksummed release. At
 runtime the server validates arguments against the compiled schema, calls the
 operation, validates the response, and polls asynchronous Operations within a
-30-second budget. Mutations that declare an idempotency header get a generated
-key and are retried only with that key.
+30-second budget. A mutation that declares an `Idempotency-Key` header takes
+an optional key argument, `headers.Idempotency-Key`, validated against the
+operation's key schema. The server sends the caller's key, or generates one
+when the call has none, retries only with that key, and returns the key it sent
+as the result's `idempotencyKey`. An agent that retries a call itself sends that
+key again, so that the API returns the first result instead of repeating the
+change.
 
 A tool's annotations come from the operation's `x-photon-behavior` marks:
 `readOnly`, `destructive`, `idempotent` and `openWorld` become

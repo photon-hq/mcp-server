@@ -8,6 +8,17 @@ import { closeSchema } from "../src/schema.js";
 import { makeCompileInput } from "./fixtures.js";
 
 const idempotencyPattern = /idempotency/iu;
+const keyDescription =
+  "Optional. To retry this call, send the same key with the same arguments: the API returns the first result instead of creating a duplicate. Without a key the server generates one, and the result's idempotencyKey field reports the key that was sent.";
+
+// The caller's optional key argument, among the tool's headers.
+function keyArgument(inputSchema: unknown): unknown {
+  const { properties } = inputSchema as {
+    properties: { headers: { properties: Record<string, unknown> } };
+  };
+  return properties.headers.properties["Idempotency-Key"];
+}
+
 const releaseIdentityPattern = /^[a-f0-9]{64}$/u;
 const advertisedSuccessDefinition = /^#\/\$defs\/success_200_/u;
 const externalDocsLink =
@@ -630,7 +641,7 @@ describe("compileRelease", () => {
     ).toThrow();
   });
 
-  it("compiles the exact Idempotency-Key declaration into runtime policy without exposing it as tool input", () => {
+  it("compiles the exact Idempotency-Key declaration into runtime policy and an optional key argument", () => {
     const result = compileRelease(
       makeCompileInput({
         method: "post",
@@ -656,13 +667,54 @@ describe("compileRelease", () => {
       minLength: 1,
       type: "string",
     });
+    expect(item.inputSchema).toEqual({
+      additionalProperties: false,
+      properties: {
+        headers: {
+          additionalProperties: false,
+          properties: {
+            "Idempotency-Key": {
+              description: keyDescription,
+              maxLength: 255,
+              minLength: 1,
+              type: "string",
+            },
+          },
+          type: "object",
+        },
+      },
+      type: "object",
+    });
+    for (const outcome of (item.outputSchema as { oneOf: unknown[] }).oneOf) {
+      expect(outcome).toMatchObject({
+        properties: {
+          idempotencyKey: {
+            description:
+              "The Idempotency-Key this call sent. Retry with it in headers.Idempotency-Key so that a repeat returns this result instead of creating a duplicate.",
+            type: "string",
+          },
+        },
+      });
+      expect((outcome as { required: string[] }).required).not.toContain(
+        "idempotencyKey"
+      );
+    }
+  });
+
+  it("gives a tool without an Idempotency-Key no key argument and no key in its result", () => {
+    const item = capability(
+      compileRelease(makeCompileInput({ method: "post", operation: {} }))
+    );
+
+    expect(item.idempotency).toBe("none");
     expect(JSON.stringify(item.inputSchema)).not.toMatch(idempotencyPattern);
+    expect(JSON.stringify(item.outputSchema)).not.toMatch(idempotencyPattern);
   });
 
   it.each([
     ["optional", { required: false }],
     ["unspecified", {}],
-  ])("compiles an %s Idempotency-Key like a required one, because the runtime always sends a key", (_name, requiredness) => {
+  ])("compiles an %s Idempotency-Key like a required one, with an optional key argument, because the runtime always sends a key", (_name, requiredness) => {
     const item = capability(
       compileRelease(
         makeCompileInput({
@@ -682,7 +734,14 @@ describe("compileRelease", () => {
     );
 
     expect(item.idempotency).toBe("header");
-    expect(JSON.stringify(item.inputSchema)).not.toMatch(idempotencyPattern);
+    expect(keyArgument(item.inputSchema)).toEqual({
+      description: keyDescription,
+      maxLength: 255,
+      minLength: 1,
+      type: "string",
+    });
+    expect(item.inputSchema).not.toHaveProperty("required");
+    expect(item.inputSchema).not.toHaveProperty("properties.headers.required");
   });
 
   it.each([
@@ -740,7 +799,10 @@ describe("compileRelease", () => {
       )
     );
     expect(result.idempotencyKeySchema).toEqual(schema);
-    expect(JSON.stringify(result.inputSchema)).not.toMatch(idempotencyPattern);
+    expect(keyArgument(result.inputSchema)).toEqual({
+      ...schema,
+      description: keyDescription,
+    });
   });
 
   it("rejects duplicate Idempotency-Key declarations", () => {
@@ -2433,6 +2495,124 @@ describe("compileRelease", () => {
     const schema = capability(result).inputSchema as { required: string[] };
 
     expect(schema.required).toEqual(["path", "query", "headers"]);
+  });
+
+  it("reports the key in every branch of a keyed asynchronous tool's output", () => {
+    const input = makeCompileInput({ method: "post" });
+    const paths = input.aggregate.paths as Record<
+      string,
+      Record<string, unknown>
+    >;
+    paths["/projects/{projectId}"] = {
+      post: {
+        operationId: "startOperation",
+        parameters: [
+          {
+            in: "header",
+            name: "Idempotency-Key",
+            required: true,
+            schema: { maxLength: 255, minLength: 1, type: "string" },
+          },
+        ],
+        responses: {
+          "202": {
+            content: {
+              "application/json": {
+                schema: {
+                  properties: {
+                    operationId: { type: "string" },
+                    projectId: { type: "string" },
+                    state: { type: "string" },
+                  },
+                  required: ["projectId", "operationId", "state"],
+                  type: "object",
+                },
+              },
+            },
+            links: {
+              operation: {
+                operationId: "readOperation",
+                parameters: {
+                  operationId: "$response.body#/operationId",
+                  projectId: "$response.body#/projectId",
+                },
+              },
+            },
+          },
+        },
+      },
+    };
+    paths["/projects/{projectId}/operations/{operationId}"] = {
+      get: {
+        operationId: "readOperation",
+        responses: {
+          "200": {
+            content: {
+              "application/json": {
+                schema: {
+                  properties: { state: { type: "string" } },
+                  type: "object",
+                },
+              },
+            },
+          },
+        },
+        "x-photon-mcp": { enabled: false },
+      },
+    };
+
+    const compiled = compileRelease(input);
+    const output = capability(compiled, "startOperation").outputSchema;
+    const validate = new AjvJsonSchemaValidator().getValidator(output);
+
+    expect(
+      validate({
+        data: { state: "succeeded" },
+        idempotencyKey: "retry-key-1",
+        status: 200,
+      }).valid
+    ).toBe(true);
+    expect(
+      validate({
+        data: { operationId: "o-1", projectId: "p-1", state: "running" },
+        idempotencyKey: "retry-key-1",
+        status: 202,
+      }).valid
+    ).toBe(true);
+    expect(
+      JSON.stringify(compiled.privateCapabilities[0]?.outputSchema)
+    ).not.toMatch(idempotencyPattern);
+  });
+
+  it.each([
+    ["rejects every generated key", "^order-"],
+    ["accepts only keys starting with 0", "^0"],
+    ["rejects keys starting with 0", "^[1-9a-f]"],
+  ])("tells the caller to send a key when the operation's key format %s", (_name, pattern) => {
+    const item = capability(
+      compileRelease(
+        makeCompileInput({
+          method: "post",
+          operation: {
+            parameters: [
+              {
+                in: "header",
+                name: "Idempotency-Key",
+                required: true,
+                schema: { pattern, type: "string" },
+              },
+            ],
+          },
+        })
+      )
+    );
+
+    expect(keyArgument(item.inputSchema)).toEqual({
+      description:
+        "Send a key: this operation's key format doesn't accept every key the server generates, so a call without one can fail. To retry this call, send the same key with the same arguments: the API returns the first result instead of creating a duplicate. The result's idempotencyKey field reports the key that was sent.",
+      pattern,
+      type: "string",
+    });
   });
 
   it("adds continuation and polling facts for an Operation response Link", () => {

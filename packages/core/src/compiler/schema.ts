@@ -1,3 +1,7 @@
+import {
+  idempotencyKeyResultDescription,
+  idempotencyKeyResultField,
+} from "../idempotency.js";
 import type {
   Capability,
   ReleaseDocuments,
@@ -12,6 +16,7 @@ import { compareUtf8 } from "../utf8.js";
 import { parseBehaviorExtension } from "./extension.js";
 import {
   idempotencyContract,
+  idempotencyHeaderName,
   parameterArray,
   parameterInput,
 } from "./parameters.js";
@@ -714,6 +719,37 @@ function operationTags(
   return tags.length > 0 ? tags : undefined;
 }
 
+/**
+ * @internal A keyed operation's success cases with the result field that
+ * reports the idempotency key the call sent.
+ */
+export function withIdempotencyKeyField(
+  schema: JsonObject,
+  field: unknown
+): JsonObject {
+  if (!Array.isArray(schema.oneOf)) {
+    fail("invalid_output_schema");
+  }
+  return {
+    ...schema,
+    oneOf: (schema.oneOf as JsonObject[]).map((outcome) => ({
+      ...outcome,
+      properties: {
+        ...(outcome.properties as JsonObject),
+        [idempotencyKeyResultField]: field,
+      },
+    })),
+  };
+}
+
+/** @internal The key field a keyed tool's output schema declares, if any. */
+export function idempotencyKeyField(schema: JsonObject): unknown {
+  const [outcome] = (schema.oneOf ?? []) as JsonObject[];
+  return (outcome?.properties as JsonObject | undefined)?.[
+    idempotencyKeyResultField
+  ];
+}
+
 export function compileCapability(
   pathOperation: PathOperation,
   components: unknown,
@@ -729,8 +765,9 @@ export function compileCapability(
   const method = supportedMethod(pathOperation.method);
   const id = operationId(operation);
   const body = requestBodySchema(operation, components);
-  const success = outputSchema(operation, components);
   const idempotency = idempotencyContract(pathOperation, components);
+  const success = outputSchema(operation, components);
+  const header = idempotencyHeaderName(pathOperation);
   const parameters = parameterInput(
     pathOperation,
     id,
@@ -763,7 +800,13 @@ export function compileCapability(
           operationGetter: asyncOperation.operationGetter,
           operationPollLimit: asyncOperation.operationPollLimit,
         }),
-    outputSchema: success.advertisedOutputSchema,
+    outputSchema:
+      idempotency.idempotency === "header" && header !== undefined
+        ? withIdempotencyKeyField(success.advertisedOutputSchema, {
+            description: idempotencyKeyResultDescription(header),
+            type: "string",
+          })
+        : success.advertisedOutputSchema,
     pathTemplate: pathOperation.pathTemplate,
     ...(body === undefined ? {} : { requestMediaType: body.mediaType }),
     requiredPermissions: operationPermissions(operation),
