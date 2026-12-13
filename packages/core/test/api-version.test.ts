@@ -30,6 +30,19 @@ it("rejects a stale pin even when the schema still matches it", () => {
   ).toThrow("expected 2026-08-01");
 });
 
+it("selects the newest preview by date even when previews are out of order", () => {
+  expect(() =>
+    checkApiVersion(preview.version, {
+      info: { version: preview.version },
+      "x-photon-versions": [
+        { lifecycle: "preview", version: "2026-06-01" },
+        preview,
+        { lifecycle: "preview", version: "2026-07-01" },
+      ],
+    })
+  ).not.toThrow();
+});
+
 it("does not compile an older schema under the newest pin", () => {
   expect(() =>
     checkApiVersion(latest.version, {

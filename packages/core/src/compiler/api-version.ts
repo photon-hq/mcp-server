@@ -11,7 +11,9 @@ export function checkApiVersion(
   const catalog = aggregate["x-photon-versions"];
   const newest =
     catalog?.find((entry) => entry.lifecycle === "latest") ??
-    catalog?.findLast((entry) => entry.lifecycle === "preview");
+    catalog
+      ?.filter((entry) => entry.lifecycle === "preview")
+      .sort((a, b) => b.version.localeCompare(a.version))[0];
   if (!newest?.version) {
     throw new Error("No latest or preview API date in x-photon-versions.");
   }
