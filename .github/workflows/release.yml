@@ -50,6 +50,7 @@ jobs:
           { echo "directory=$directory"; echo "name=$name"; echo "version=$version"; } >> "$GITHUB_OUTPUT"
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - run: pnpm --filter @photon-ai/mcp refresh-catalog --check-version
       - name: Require the published core this package depends on
         if: steps.plan.outputs.name == '@photon-ai/mcp'
         run: |

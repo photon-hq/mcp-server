@@ -2,6 +2,7 @@
 // embeds, and writes a reviewable bundle to .release/production/.
 import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { checkApiVersion } from "@photon-ai/mcp-core/compiler/api-version";
 import { compileRelease } from "@photon-ai/mcp-core/compiler/compile";
 import {
   writeBundle,
@@ -14,19 +15,19 @@ const catalog = new URL("../catalog/", import.meta.url);
 const output = new URL("../.release/production/", import.meta.url);
 
 const bytes = await readFile(new URL("openapi.json", catalog));
+const openapi = JSON.parse(bytes.toString("utf8"));
+const version = await readApiVersion();
+checkApiVersion(version, openapi);
 const scopes = JSON.parse(
   await readFile(new URL("oauth-scopes.json", catalog), "utf8")
 );
-const { aggregate, excluded } = restrictToOauthScopes(
-  JSON.parse(bytes.toString("utf8")),
-  scopes
-);
+const { aggregate, excluded } = restrictToOauthScopes(openapi, scopes);
 const compiled = compileRelease({
   aggregate,
   aggregateEtag: `"${createHash("sha256").update(bytes).digest("hex")}"`,
   compilerPolicy: {
     operationPollLimit: 3,
-    pinnedHeaders: { "photon-version": await readApiVersion() },
+    pinnedHeaders: { "photon-version": version },
   },
   environment: "production",
 });
