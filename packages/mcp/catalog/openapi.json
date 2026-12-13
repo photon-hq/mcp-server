@@ -40529,6 +40529,61 @@
         ],
         "type": "object"
       },
+      "MessageBlockedByCarrierProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_BLOCKED_BY_CARRIER",
+          "remediation": {
+            "action": "Pause sending, then review recipient consent and message content before another attempt."
+          },
+          "status": 422,
+          "title": "Message Blocked By Carrier",
+          "type": "https://photon.codes/docs/problems/message-blocked-by-carrier"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_BLOCKED_BY_CARRIER",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Blocked By Carrier",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-blocked-by-carrier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "MessageBlockedFailure": {
         "additionalProperties": false,
         "properties": {
@@ -40573,6 +40628,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "MessageBlockedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_BLOCKED",
+          "remediation": {
+            "action": "Review content and messaging eligibility before another attempt."
+          },
+          "status": 422,
+          "title": "Message Blocked",
+          "type": "https://photon.codes/docs/problems/message-blocked"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_BLOCKED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Blocked",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-blocked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -40637,6 +40747,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "MessageContentInvalidProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_CONTENT_INVALID",
+          "remediation": {
+            "action": "Correct the content or encoding."
+          },
+          "status": 422,
+          "title": "Message Content Invalid",
+          "type": "https://photon.codes/docs/problems/message-content-invalid"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_CONTENT_INVALID",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Content Invalid",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-content-invalid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -40921,6 +41086,67 @@
         ],
         "type": "object"
       },
+      "MessageDeliveryFailedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_DELIVERY_FAILED",
+          "confirmedRecipientCount": 1,
+          "remediation": {
+            "action": "Review the outcome; do not automatically resend an entire group message."
+          },
+          "status": 502,
+          "title": "Message Delivery Failed",
+          "type": "https://photon.codes/docs/problems/message-delivery-failed"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_DELIVERY_FAILED",
+            "type": "string"
+          },
+          "confirmedRecipientCount": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 502,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Delivery Failed",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-delivery-failed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "MessageDirection": {
         "enum": [
           "received",
@@ -41009,6 +41235,61 @@
         ],
         "type": "object"
       },
+      "MessageExpiredProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_EXPIRED",
+          "remediation": {
+            "action": "Review sending conditions and whether a new message is still appropriate."
+          },
+          "status": 503,
+          "title": "Message Expired",
+          "type": "https://photon.codes/docs/problems/message-expired"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_EXPIRED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 503,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Expired",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-expired",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "MessageFailedEvent": {
         "anyOf": [
           {
@@ -41087,6 +41368,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "MessageFailedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_FAILED",
+          "remediation": {
+            "action": "Review the outcome or contact Photon support before resending."
+          },
+          "status": 502,
+          "title": "Message Failed",
+          "type": "https://photon.codes/docs/problems/message-failed"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_FAILED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 502,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Failed",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-failed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -41530,6 +41866,61 @@
         ],
         "type": "object"
       },
+      "MessageRateLimitedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_RATE_LIMITED",
+          "remediation": {
+            "action": "Reduce the sending rate before another attempt."
+          },
+          "status": 429,
+          "title": "Message Rate Limited",
+          "type": "https://photon.codes/docs/problems/message-rate-limited"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_RATE_LIMITED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 429,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Rate Limited",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-rate-limited",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "MessageReadContent": {
         "additionalProperties": false,
         "properties": {
@@ -41627,6 +42018,61 @@
         ],
         "type": "object"
       },
+      "MessageRejectedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_REJECTED",
+          "remediation": {
+            "action": "Review the request; contact Photon support if needed."
+          },
+          "status": 422,
+          "title": "Message Rejected",
+          "type": "https://photon.codes/docs/problems/message-rejected"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_REJECTED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Rejected",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-rejected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "MessageStatus": {
         "enum": [
           "received",
@@ -41702,6 +42148,61 @@
         ],
         "type": "object"
       },
+      "MessageSubmissionUnknownProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_SUBMISSION_UNKNOWN",
+          "remediation": {
+            "action": "Do not automatically resend; verify the outcome first."
+          },
+          "status": 504,
+          "title": "Message Submission Unknown",
+          "type": "https://photon.codes/docs/problems/message-submission-unknown"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_SUBMISSION_UNKNOWN",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 504,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Submission Unknown",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-submission-unknown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "MessageTooLargeFailure": {
         "additionalProperties": false,
         "properties": {
@@ -41746,6 +42247,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "MessageTooLargeProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_TOO_LARGE",
+          "remediation": {
+            "action": "Reduce the message size."
+          },
+          "status": 413,
+          "title": "Message Too Large",
+          "type": "https://photon.codes/docs/problems/message-too-large"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_TOO_LARGE",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 413,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Too Large",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-too-large",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -41844,6 +42400,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "MessageTypeUnsupportedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGE_TYPE_UNSUPPORTED",
+          "remediation": {
+            "action": "Use a supported message type."
+          },
+          "status": 422,
+          "title": "Message Type Unsupported",
+          "type": "https://photon.codes/docs/problems/message-type-unsupported"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGE_TYPE_UNSUPPORTED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Message Type Unsupported",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/message-type-unsupported",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -42026,6 +42637,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "MessagingUnavailableProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "MESSAGING_UNAVAILABLE",
+          "remediation": {
+            "action": "Contact Photon support if the issue persists."
+          },
+          "status": 503,
+          "title": "Messaging Unavailable",
+          "type": "https://photon.codes/docs/problems/messaging-unavailable"
+        },
+        "properties": {
+          "code": {
+            "const": "MESSAGING_UNAVAILABLE",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 503,
+            "type": "number"
+          },
+          "title": {
+            "const": "Messaging Unavailable",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/messaging-unavailable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -43665,6 +44331,61 @@
         ],
         "type": "object"
       },
+      "OperationExpiredProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "OPERATION_EXPIRED",
+          "remediation": {
+            "action": "Retry the operation if it is still needed."
+          },
+          "status": 503,
+          "title": "Operation Expired",
+          "type": "https://photon.codes/docs/problems/operation-expired"
+        },
+        "properties": {
+          "code": {
+            "const": "OPERATION_EXPIRED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 503,
+            "type": "number"
+          },
+          "title": {
+            "const": "Operation Expired",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/operation-expired",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "OperationFailedOperationError": {
         "additionalProperties": false,
         "properties": {
@@ -43706,6 +44427,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "OperationFailedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "OPERATION_FAILED",
+          "remediation": {
+            "action": "Verify the outcome before deciding whether to retry."
+          },
+          "status": 502,
+          "title": "Operation Failed",
+          "type": "https://photon.codes/docs/problems/operation-failed"
+        },
+        "properties": {
+          "code": {
+            "const": "OPERATION_FAILED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 502,
+            "type": "number"
+          },
+          "title": {
+            "const": "Operation Failed",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/operation-failed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -43852,6 +44628,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "OperationOutcomeUnknownProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "OPERATION_OUTCOME_UNKNOWN",
+          "remediation": {
+            "action": "Read the resource to verify the outcome before retrying; do not retry automatically."
+          },
+          "status": 504,
+          "title": "Operation Outcome Unknown",
+          "type": "https://photon.codes/docs/problems/operation-outcome-unknown"
+        },
+        "properties": {
+          "code": {
+            "const": "OPERATION_OUTCOME_UNKNOWN",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 504,
+            "type": "number"
+          },
+          "title": {
+            "const": "Operation Outcome Unknown",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/operation-outcome-unknown",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -46714,6 +47545,61 @@
         ],
         "type": "object"
       },
+      "PlatformRejectedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "PLATFORM_REJECTED",
+          "remediation": {
+            "action": "Do not retry unchanged; check platform rules and permissions."
+          },
+          "status": 422,
+          "title": "Platform Rejected",
+          "type": "https://photon.codes/docs/problems/platform-rejected"
+        },
+        "properties": {
+          "code": {
+            "const": "PLATFORM_REJECTED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Platform Rejected",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/platform-rejected",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "PlatformSendingPausedEvent": {
         "anyOf": [
           {
@@ -48601,6 +49487,9 @@
         },
         "example": {
           "code": "RATE_LIMITED",
+          "remediation": {
+            "action": "Wait a moment, then retry."
+          },
           "status": 429,
           "title": "Too Many Requests",
           "type": "https://photon.codes/docs/problems/rate-limited"
@@ -48619,7 +49508,7 @@
             "type": "string"
           },
           "remediation": {
-            "not": {}
+            "$ref": "#/components/schemas/ProblemRemediation"
           },
           "requestId": {
             "minLength": 1,
@@ -48640,6 +49529,7 @@
         },
         "required": [
           "code",
+          "remediation",
           "status",
           "title",
           "type"
@@ -49392,6 +50282,61 @@
         ],
         "type": "object"
       },
+      "RecipientInvalidProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "RECIPIENT_INVALID",
+          "remediation": {
+            "action": "Correct the recipient address."
+          },
+          "status": 422,
+          "title": "Recipient Invalid",
+          "type": "https://photon.codes/docs/problems/recipient-invalid"
+        },
+        "properties": {
+          "code": {
+            "const": "RECIPIENT_INVALID",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Recipient Invalid",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/recipient-invalid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "RecipientOptedOutFailure": {
         "additionalProperties": false,
         "properties": {
@@ -49436,6 +50381,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "RecipientOptedOutProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "RECIPIENT_OPTED_OUT",
+          "remediation": {
+            "action": "Stop sending until the recipient opts back in."
+          },
+          "status": 422,
+          "title": "Recipient Opted Out",
+          "type": "https://photon.codes/docs/problems/recipient-opted-out"
+        },
+        "properties": {
+          "code": {
+            "const": "RECIPIENT_OPTED_OUT",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Recipient Opted Out",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/recipient-opted-out",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -49527,6 +50527,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "RecipientUnreachableProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "RECIPIENT_UNREACHABLE",
+          "remediation": {
+            "action": "Verify the recipient address; do not retry unchanged."
+          },
+          "status": 422,
+          "title": "Recipient Unreachable",
+          "type": "https://photon.codes/docs/problems/recipient-unreachable"
+        },
+        "properties": {
+          "code": {
+            "const": "RECIPIENT_UNREACHABLE",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 422,
+            "type": "number"
+          },
+          "title": {
+            "const": "Recipient Unreachable",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/recipient-unreachable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -55277,6 +56332,61 @@
         ],
         "type": "object"
       },
+      "SenderNotAuthorizedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "SENDER_NOT_AUTHORIZED",
+          "remediation": {
+            "action": "Use an authorized sender."
+          },
+          "status": 403,
+          "title": "Sender Not Authorized",
+          "type": "https://photon.codes/docs/problems/sender-not-authorized"
+        },
+        "properties": {
+          "code": {
+            "const": "SENDER_NOT_AUTHORIZED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 403,
+            "type": "number"
+          },
+          "title": {
+            "const": "Sender Not Authorized",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/sender-not-authorized",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "SenderNotFoundProblem": {
         "additionalProperties": {
           "$ref": "#/components/schemas/JsonValue"
@@ -55426,6 +56536,61 @@
         ],
         "type": "object"
       },
+      "SenderRegistrationRequiredProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "SENDER_REGISTRATION_REQUIRED",
+          "remediation": {
+            "action": "Complete the required registration or verification."
+          },
+          "status": 409,
+          "title": "Sender Registration Required",
+          "type": "https://photon.codes/docs/problems/sender-registration-required"
+        },
+        "properties": {
+          "code": {
+            "const": "SENDER_REGISTRATION_REQUIRED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "Sender Registration Required",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/sender-registration-required",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "SenderUnavailableFailure": {
         "additionalProperties": false,
         "properties": {
@@ -55470,6 +56635,61 @@
           "title",
           "status",
           "code"
+        ],
+        "type": "object"
+      },
+      "SenderUnavailableProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "SENDER_UNAVAILABLE",
+          "remediation": {
+            "action": "Check sender setup; contact Photon support if the issue persists."
+          },
+          "status": 503,
+          "title": "Sender Unavailable",
+          "type": "https://photon.codes/docs/problems/sender-unavailable"
+        },
+        "properties": {
+          "code": {
+            "const": "SENDER_UNAVAILABLE",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "$ref": "#/components/schemas/ProblemRemediation"
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 503,
+            "type": "number"
+          },
+          "title": {
+            "const": "Sender Unavailable",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/sender-unavailable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "remediation",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -73296,6 +74516,9 @@
         },
         "example": {
           "code": "UPSTREAM_UNAVAILABLE",
+          "remediation": {
+            "action": "Wait a moment, then retry."
+          },
           "status": 503,
           "title": "Upstream Service Unavailable",
           "type": "https://photon.codes/docs/problems/upstream-unavailable"
@@ -73314,7 +74537,7 @@
             "type": "string"
           },
           "remediation": {
-            "not": {}
+            "$ref": "#/components/schemas/ProblemRemediation"
           },
           "requestId": {
             "minLength": 1,
@@ -73335,6 +74558,7 @@
         },
         "required": [
           "code",
+          "remediation",
           "status",
           "title",
           "type"
@@ -77078,6 +78302,57 @@
           }
         ]
       },
+      "WebhookApiVersionRetiredProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "WEBHOOK_API_VERSION_RETIRED",
+          "status": 409,
+          "title": "Webhook API Version Retired",
+          "type": "https://photon.codes/docs/problems/webhook-api-version-retired"
+        },
+        "properties": {
+          "code": {
+            "const": "WEBHOOK_API_VERSION_RETIRED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "Webhook API Version Retired",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/webhook-api-version-retired",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "WebhookApiVersionRetirement": {
         "additionalProperties": false,
         "properties": {
@@ -77220,9 +78495,111 @@
         ],
         "type": "object"
       },
+      "WebhookDestinationDisabledProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "WEBHOOK_DESTINATION_DISABLED",
+          "status": 409,
+          "title": "Webhook Destination Disabled",
+          "type": "https://photon.codes/docs/problems/webhook-destination-disabled"
+        },
+        "properties": {
+          "code": {
+            "const": "WEBHOOK_DESTINATION_DISABLED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "Webhook Destination Disabled",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/webhook-destination-disabled",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
+      },
       "WebhookDestinationId": {
         "pattern": "^pho_whd_[0-7][0-9a-hjkmnp-tv-z]{25}$",
         "type": "string"
+      },
+      "WebhookDestinationNotDisabledProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "WEBHOOK_DESTINATION_NOT_DISABLED",
+          "status": 409,
+          "title": "Webhook Destination Not Disabled",
+          "type": "https://photon.codes/docs/problems/webhook-destination-not-disabled"
+        },
+        "properties": {
+          "code": {
+            "const": "WEBHOOK_DESTINATION_NOT_DISABLED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "Webhook Destination Not Disabled",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/webhook-destination-not-disabled",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
+        ],
+        "type": "object"
       },
       "WebhookDestinationNotFoundProblem": {
         "additionalProperties": {
