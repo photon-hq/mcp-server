@@ -154,6 +154,24 @@ function problem(status: number, body: Record<string, unknown>): Response {
 }
 
 describe("createLocalServerFactory", () => {
+  it("reports the release pin separately from the server version", async () => {
+    const client = await sdkClient(
+      await createLocalServerFactory({
+        config: { apiKey: "test", apiUrl: "https://api.photon.codes" },
+        release: await fixtureRelease(),
+        version: "0.0.0-test",
+      })
+    );
+    try {
+      expect(client.getServerVersion()).toMatchObject({
+        description: "Photon-Version: fixture-contract",
+        version: "0.0.0-test",
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   it("calls the configured API origin with the user's key", async () => {
     const requests: Request[] = [];
     const factory = await createLocalServerFactory({
@@ -230,6 +248,47 @@ describe("createLocalServerFactory", () => {
 
 describe("tool errors seen by the MCP TypeScript SDK client", () => {
   it.each([
+    [
+      "an invalid API date",
+      problem(400, {
+        code: "INVALID_API_VERSION",
+        detail: "Unknown API date.",
+        sentPhotonVersion: "untrusted",
+        supportedVersions: ["2026-07-01", "2026-08-01"],
+      }),
+      {
+        code: "INVALID_API_VERSION",
+        detail: "Unknown API date.",
+        sentPhotonVersion: "fixture-contract",
+        status: 400,
+        supportedVersions: ["2026-07-01", "2026-08-01"],
+      },
+    ],
+    [
+      "a retired API date",
+      problem(410, {
+        code: "RETIRED_API_VERSION",
+        detail: "This API date is retired.",
+        supportedVersions: ["2026-08-01", "private", 123],
+      }),
+      {
+        code: "RETIRED_API_VERSION",
+        detail: "This API date is retired.",
+        sentPhotonVersion: "fixture-contract",
+        status: 410,
+        supportedVersions: ["2026-08-01"],
+      },
+    ],
+    [
+      "a version code with the wrong HTTP status",
+      problem(400, {
+        code: "RETIRED_API_VERSION",
+        detail: "private detail",
+        status: 410,
+        supportedVersions: ["2026-07-01"],
+      }),
+      { code: "RETIRED_API_VERSION", status: 400 },
+    ],
     [
       "a validation Problem",
       problem(422, {

@@ -32,6 +32,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - run: pnpm --filter @photon-ai/mcp refresh-catalog --check-version
       - run: pnpm --filter @photon-ai/mcp smoke
       - name: Check public content
         run: node tools/public-content/check.mjs --commit-message
