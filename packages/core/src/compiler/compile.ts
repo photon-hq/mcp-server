@@ -1,7 +1,7 @@
 import { normalizePinnedHeaders } from "../pinned-headers.js";
 import type { Capability } from "../release.js";
-import { closeSchema } from "../schema.js";
 import { compareUtf8 } from "../utf8.js";
+import { advertisedOutputSchema, joinDefinitions } from "./output-schema.js";
 import { declaredHeaderNames } from "./parameters.js";
 import {
   admittedOperations,
@@ -265,30 +265,29 @@ export function compileRelease(value: unknown): CompiledRelease {
     if (getter === undefined) {
       throw new Error("invalid_operation_getter");
     }
-    const { $defs: sourceDefinitions, ...source } = closeSchema(
-      capability.outputSchema,
-      undefined,
-      "source_"
-    );
-    const { $defs: getterDefinitions, ...poll } = closeSchema(
-      getter.outputSchema,
-      undefined,
-      "poll_"
+    // The tool answers with its own result or, once it polls, the getter's.
+    const joined = joinDefinitions(
+      [capability.outputSchema, getter.outputSchema].map(
+        ({ $defs, ...schema }) => ({
+          definitions: ($defs ?? {}) as Readonly<Record<string, unknown>>,
+          schema,
+        })
+      )
     );
     return {
       ...capability,
-      outputSchema: closeSchema(
-        {
-          $defs: {
-            ...(sourceDefinitions as Record<string, unknown>),
-            ...(getterDefinitions as Record<string, unknown>),
-          },
-          anyOf: [source, poll],
-          type: "object",
-        },
-        undefined
-      ),
+      outputSchema: {
+        ...(Object.keys(joined.definitions).length === 0
+          ? {}
+          : { $defs: joined.definitions }),
+        anyOf: joined.schemas,
+        type: "object",
+      },
     };
+  });
+  const advertised = (capability: Capability): Capability => ({
+    ...capability,
+    outputSchema: advertisedOutputSchema(capability.outputSchema),
   });
   const tools = compiled.map(({ capability, operation }) => ({
     description: toolDescription(operation, capability.operationId),
@@ -304,9 +303,9 @@ export function compileRelease(value: unknown): CompiledRelease {
     environment: input.environment,
     openapi: cloneOpenApi(aggregate),
     pinnedHeaders,
-    privateCapabilities,
+    privateCapabilities: privateCapabilities.map(advertised),
     protocolVersion: "2026-07-28",
-    registry: advertisedRegistry,
+    registry: advertisedRegistry.map(advertised),
     schemaVersion: 1,
     tools,
   };

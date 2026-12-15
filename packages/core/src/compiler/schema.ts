@@ -10,6 +10,7 @@ import {
 import { closeSchema, openSchema } from "../schema.js";
 import { compareUtf8 } from "../utf8.js";
 import { parseBehaviorExtension } from "./extension.js";
+import { joinDefinitions } from "./output-schema.js";
 import {
   idempotencyContract,
   parameterArray,
@@ -395,9 +396,11 @@ interface CompiledSuccess {
 }
 
 interface CompiledResponseRepresentations {
-  readonly advertisedDefinitions: readonly [string, unknown][];
-  readonly advertisedSchemas: readonly unknown[];
-  readonly representations: readonly SuccessRepresentation[];
+  readonly representations: readonly Readonly<{
+    mediaType: string;
+    schema: Readonly<Record<string, unknown>>;
+    status: number;
+  }>[];
 }
 
 function requestBodySchema(
@@ -458,8 +461,7 @@ function outputSchema(
 ): CompiledSuccess {
   const responses = object(operation.responses, "missing_openapi_responses");
   const representations: SuccessRepresentation[] = [];
-  const cases: JsonObject[] = [];
-  const advertisedDefinitions = new Map<string, unknown>();
+  const cases: { readonly data?: unknown; readonly status: number }[] = [];
 
   for (const [statusText, responseValue] of Object.entries(responses)) {
     if (successStatusRange.test(statusText)) {
@@ -483,7 +485,7 @@ function outputSchema(
         fail("unexpected_no_content_response_body");
       }
       representations.push({ status: 204 });
-      cases.push(envelope(status));
+      cases.push({ status });
       continue;
     }
     if (
@@ -493,48 +495,46 @@ function outputSchema(
           .length === 0)
     ) {
       representations.push({ status: 202 });
-      cases.push(envelope(status));
+      cases.push({ status });
       continue;
     }
     const compiled = responseSchemas(status, response.content, components);
     representations.push(...compiled.representations);
-    for (const [name, schema] of compiled.advertisedDefinitions) {
-      const existing = advertisedDefinitions.get(name);
-      if (
-        existing !== undefined &&
-        canonicalJson(existing) !== canonicalJson(schema)
-      ) {
-        fail("conflicting_local_definition");
-      }
-      advertisedDefinitions.set(name, existing ?? schema);
+    for (const representation of compiled.representations) {
+      cases.push({ data: representation.schema, status });
     }
-    cases.push(
-      envelope(
-        status,
-        compiled.advertisedSchemas.length === 1
-          ? compiled.advertisedSchemas[0]
-          : { anyOf: compiled.advertisedSchemas }
-      )
-    );
   }
 
   if (representations.length === 0) {
     fail("missing_json_success_response");
   }
   representations.sort(compareSuccessRepresentations);
-  cases.sort((left, right) => statusOf(left) - statusOf(right));
+  cases.sort((left, right) => left.status - right.status);
+  // Every representation is closed against the same components, so the
+  // statuses and media types of one tool share its named definitions.
+  const joined = joinDefinitions(
+    cases.map(({ data }) => {
+      if (data === undefined) {
+        return { definitions: {}, schema: undefined };
+      }
+      const { $defs, ...body } = object(data, "invalid_output_schema");
+      return {
+        definitions:
+          $defs === undefined ? {} : object($defs, "invalid_output_schema"),
+        schema: body,
+      };
+    })
+  );
   return {
-    advertisedOutputSchema: closeSchema(
-      {
-        ...(advertisedDefinitions.size === 0
-          ? {}
-          : { $defs: Object.fromEntries(advertisedDefinitions) }),
-        additionalProperties: true,
-        oneOf: cases,
-        type: "object",
-      },
-      components
-    ),
+    advertisedOutputSchema: {
+      ...(Object.keys(joined.definitions).length === 0
+        ? {}
+        : { $defs: joined.definitions }),
+      anyOf: cases.map(({ status }, index) =>
+        envelope(status, joined.schemas[index])
+      ),
+      type: "object",
+    },
     representations,
   };
 }
@@ -551,8 +551,6 @@ function responseSchemas(
     fail("missing_response_content");
   }
   const representations = new Map<string, Readonly<Record<string, unknown>>>();
-  const advertisedDefinitions = new Map<string, unknown>();
-  const advertisedSchemas = new Map<string, unknown>();
   for (const [mediaType, value] of entries) {
     const normalized = normalizeSuccessMediaType(mediaType);
     if (normalized === undefined) {
@@ -573,49 +571,14 @@ function responseSchemas(
       fail("conflicting_success_representation");
     }
     representations.set(normalized, existing ?? schema);
-    const advertised = advertisedSchema(schema, status, normalized);
-    for (const [name, definition] of advertised.definitions) {
-      advertisedDefinitions.set(name, definition);
-    }
-    advertisedSchemas.set(normalized, advertised.schema);
   }
   if (representations.size === 0) {
     fail("unsupported_response_media_type");
   }
   return {
-    advertisedDefinitions: [...advertisedDefinitions.entries()].sort(
-      ([left], [right]) => compareUtf8(left, right)
-    ),
-    advertisedSchemas: [...advertisedSchemas.entries()]
-      .sort(([left], [right]) => compareUtf8(left, right))
-      .map(([, schema]) => schema),
     representations: [...representations.entries()].map(
       ([mediaType, schema]) => ({ mediaType, schema, status })
     ),
-  };
-}
-
-function advertisedSchema(
-  schema: Readonly<Record<string, unknown>>,
-  status: number,
-  mediaType: string
-): {
-  readonly definitions: readonly [string, unknown][];
-  readonly schema: unknown;
-} {
-  const mediaBytes = new TextEncoder().encode(mediaType);
-  const prefix = `success_${status}_${[...mediaBytes]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("")}_`;
-  const { $defs, ...body } = closeSchema(schema, undefined, prefix);
-  if ($defs === undefined) {
-    return { definitions: [], schema: body };
-  }
-  return {
-    definitions: Object.entries(
-      object($defs, "invalid_schema_property_map")
-    ).sort(([left], [right]) => compareUtf8(left, right)),
-    schema: body,
   };
 }
 
@@ -629,12 +592,6 @@ function envelope(status: number, data?: unknown): JsonObject {
     required: data === undefined ? ["status"] : ["status", "data"],
     type: "object",
   };
-}
-
-function statusOf(schema: JsonObject): number {
-  const properties = object(schema.properties, "invalid_output_schema");
-  const status = object(properties.status, "invalid_output_schema").const;
-  return typeof status === "number" ? status : fail("invalid_output_schema");
 }
 
 function compareSuccessRepresentations(

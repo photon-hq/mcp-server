@@ -266,7 +266,8 @@ function jsonArray(value: unknown, message: string): readonly unknown[] {
   return value;
 }
 
-function mapSchemaChildren(
+/** @internal Maps the subschemas one keyword holds; undefined for a keyword that holds none. */
+export function mapSchemaChildren(
   key: string,
   value: unknown,
   convert: (schema: unknown) => unknown
@@ -526,8 +527,37 @@ export function componentSchema(
   return object(schemas[name], "invalid_schema");
 }
 
+const discriminatorNoteLabel = "Discriminator";
+
+/**
+ * A description without the note that records an OpenAPI discriminator. Its
+ * mapping names OpenAPI components, which a listed output schema does not
+ * carry once its union is one object.
+ */
+export function withoutDiscriminatorNote(
+  description: string
+): string | undefined {
+  const kept = description
+    .split("\n\n")
+    .filter((paragraph) => !paragraph.startsWith(`${discriminatorNoteLabel}: `))
+    .join("\n\n");
+  return kept.length > 0 ? kept : undefined;
+}
+
 /** Validates the release's already-closed schema contract without rewriting it. */
 export function assertClosedSchema(value: unknown): void {
+  assertSchemaDocument(value, true);
+}
+
+/**
+ * Validates a tool's listed output schema: admitted keywords and local
+ * references, with objects open unless they say otherwise.
+ */
+export function assertListedOutputSchema(value: unknown): void {
+  assertSchemaDocument(value, false);
+}
+
+function assertSchemaDocument(value: unknown, closedObjects: boolean): void {
   const root = object(value, "invalid_schema");
   const definitions =
     root.$defs === undefined ? {} : object(root.$defs, "invalid_schema");
@@ -544,6 +574,7 @@ export function assertClosedSchema(value: unknown): void {
     }
     const source = object(schema, "invalid_schema");
     if (
+      closedObjects &&
       objectLike(source) &&
       !composed &&
       !Object.hasOwn(source, "additionalProperties") &&
@@ -938,7 +969,7 @@ export function closeSchema(
     // OpenAPI hints are annotations, not additional validation constraints.
     // Only schema nodes reach this conversion; instance literals stay intact.
     for (const [keyword, label] of [
-      ["discriminator", "Discriminator"],
+      ["discriminator", discriminatorNoteLabel],
       ["x-enumDescriptions", "Enum descriptions"],
     ] as const) {
       if (Object.hasOwn(source, keyword)) {
