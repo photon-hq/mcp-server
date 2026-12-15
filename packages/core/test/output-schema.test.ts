@@ -433,3 +433,182 @@ describe("joinDefinitions", () => {
     });
   });
 });
+
+describe("advertisedOutputSchema against the full response schemas", () => {
+  const jsonValue = {
+    anyOf: [
+      { type: "string" },
+      { type: "number" },
+      { type: "boolean" },
+      { type: "null" },
+      { items: { $ref: "#/$defs/JsonValue" }, type: "array" },
+      {
+        additionalProperties: { $ref: "#/$defs/JsonValue" },
+        type: "object",
+      },
+    ],
+  };
+  const problem = (properties: Schema, reopened = false) => ({
+    additionalProperties: reopened ? true : { $ref: "#/$defs/JsonValue" },
+    properties: { code: { type: "string" }, ...properties },
+    required: ["code"],
+    type: "object",
+  });
+
+  it("keeps a field any value where another shape admits extension members", () => {
+    const original = output(
+      {
+        anyOf: [
+          problem({
+            reason: { description: "Why the plan is needed.", type: "string" },
+          }),
+          problem({}),
+        ],
+      },
+      { JsonValue: jsonValue }
+    );
+    const listed = advertisedOutputSchema(original);
+    const data = { code: "NEW_PROBLEM", reason: { providerCode: 123 } };
+
+    expect(accepts(original, { data, status: 200 })).toEqual([true, true]);
+    expect(accepts(listed, { data, status: 200 })).toEqual([true, true]);
+    expect(listed.properties).toMatchObject({
+      data: {
+        properties: {
+          code: { type: "string" },
+          reason: { description: "Why the plan is needed." },
+        },
+      },
+    });
+    expect(
+      (listed.properties as { data: { properties: { reason: Schema } } }).data
+        .properties.reason
+    ).toEqual({ description: "Why the plan is needed." });
+  });
+
+  it("keeps a field's declared type where other shapes only reopen", () => {
+    const listed = advertisedOutputSchema(
+      output({
+        anyOf: [
+          problem({ reason: { type: "string" } }, true),
+          problem({}, true),
+        ],
+      })
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: { properties: { reason: { type: "string" } } },
+    });
+  });
+
+  it("keeps every description however the shapes are ordered", () => {
+    const first = { const: "a", description: "Mode A." };
+    const second = { const: "b" };
+    for (const anyOf of [
+      [first, second],
+      [second, first],
+    ]) {
+      const listed = advertisedOutputSchema(
+        output({ properties: { mode: { anyOf } }, type: "object" })
+      );
+      expect(listed.properties).toMatchObject({
+        data: {
+          properties: {
+            mode: {
+              description: "Mode A.",
+              enum: expect.arrayContaining(["a", "b"]),
+            },
+          },
+        },
+      });
+    }
+  });
+
+  it("keeps a referenced value list's description under the field's own", () => {
+    const listed = advertisedOutputSchema(
+      output(
+        {
+          properties: {
+            reason: {
+              anyOf: [{ $ref: "#/$defs/Reason" }, { type: "null" }],
+              description: "Why purchases are refused.",
+            },
+          },
+          type: "object",
+        },
+        {
+          Reason: {
+            description:
+              'Known values: ["billing_restricted"]. Others may be added.',
+            type: "string",
+          },
+        }
+      )
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        properties: {
+          reason: {
+            description:
+              'Why purchases are refused.\n\nKnown values: ["billing_restricted"]. Others may be added.',
+            type: ["null", "string"],
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps the description of every merged shape", () => {
+    const listed = advertisedOutputSchema(
+      output({
+        anyOf: [
+          {
+            description: "The payment needs authentication.",
+            properties: { state: { const: "requires_action" } },
+            type: "object",
+          },
+          {
+            description: "The operation finished.",
+            properties: { state: { const: "succeeded" } },
+            type: "object",
+          },
+        ],
+      })
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        description:
+          "The payment needs authentication.\n\nThe operation finished.",
+      },
+    });
+  });
+});
+
+describe("joinDefinitions with any definition name", () => {
+  it("keeps a definition named __proto__ as its own entry", () => {
+    const definitions = JSON.parse(
+      '{"__proto__": {"type": "string"}}'
+    ) as Schema;
+    const joined = joinDefinitions([
+      { definitions, schema: { $ref: "#/$defs/__proto__" } },
+    ]);
+
+    expect(Object.keys(joined.definitions)).toEqual(["__proto__"]);
+    expect(Object.getPrototypeOf(joined.definitions)).toBe(Object.prototype);
+    expect(
+      advertisedOutputSchema({
+        $defs: joined.definitions,
+        properties: {
+          first: joined.schemas[0],
+          second: { $ref: "#/$defs/__proto__" },
+        },
+        type: "object",
+      })
+    ).toEqual({
+      properties: { first: { type: "string" }, second: { type: "string" } },
+      type: "object",
+    });
+  });
+});

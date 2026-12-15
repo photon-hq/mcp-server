@@ -101,6 +101,30 @@ function acceptsAll(schema: unknown): boolean {
   );
 }
 
+// Every paragraph of every description, once each and in order, so merging
+// shapes keeps all of the API's text.
+function mergeDescriptions(values: readonly unknown[]): string | undefined {
+  const paragraphs = new Set<string>();
+  for (const value of values) {
+    if (typeof value === "string") {
+      for (const paragraph of value.split("\n\n")) {
+        if (paragraph.length > 0) {
+          paragraphs.add(paragraph);
+        }
+      }
+    }
+  }
+  return paragraphs.size === 0 ? undefined : [...paragraphs].join("\n\n");
+}
+
+function descriptionOf(schema: unknown): unknown {
+  return isObject(schema) ? schema.description : undefined;
+}
+
+function described(description: string | undefined): JsonObject {
+  return description === undefined ? {} : { description };
+}
+
 // A field whose schema accepts nothing is one the response never carries.
 function forbidden(schema: unknown): boolean {
   return (
@@ -147,10 +171,26 @@ function mapSchema(
 // its union say nothing.
 function withOneUnion(schema: JsonObject): JsonObject {
   const { anyOf, oneOf, ...rest } = schema;
-  const unions = [anyOf, oneOf].filter(
-    (branches): branches is unknown[] =>
-      Array.isArray(branches) && !branches.some(acceptsAll)
+  const unions = [anyOf, oneOf].filter((branches): branches is unknown[] =>
+    Array.isArray(branches)
   );
+  const saying = unions.filter((branches) => !branches.some(acceptsAll));
+  // A union that accepts every value says nothing but its descriptions.
+  const description = mergeDescriptions([
+    rest.description,
+    ...unions
+      .filter((branches) => !saying.includes(branches))
+      .flat()
+      .map(descriptionOf),
+  ]);
+  const { description: _description, ...others } = rest;
+  return withUnions({ ...others, ...described(description) }, saying);
+}
+
+function withUnions(
+  rest: JsonObject,
+  unions: readonly unknown[][]
+): JsonObject {
   const [first, second] = unions;
   if (first === undefined) {
     return rest;
@@ -184,7 +224,11 @@ function stripKeyword(
       const names = (value as string[]).filter((name) => !omitted.has(name));
       return names.length > 0 ? names : undefined;
     }
+    // false and true only close or reopen an object, which every listed
+    // object already is; a schema of extension members is part of the API
+    // and stays, even when it admits any value.
     case "additionalProperties":
+      return isObject(value) ? strip(value) : undefined;
     case "items": {
       const child = isObject(value) ? strip(value) : undefined;
       return acceptsAll(child) ? undefined : child;
@@ -335,7 +379,13 @@ function combine(outer: JsonObject, inner: unknown): unknown {
       allOf: [...(Array.isArray(outer.allOf) ? outer.allOf : []), inner],
     };
   }
-  return { ...inner, ...outer };
+  const { description: _outer, ...outerRest } = outer;
+  const { description: _inner, ...innerRest } = inner;
+  return {
+    ...innerRest,
+    ...outerRest,
+    ...described(mergeDescriptions([outer.description, inner.description])),
+  };
 }
 
 function valueOnly(schema: unknown): schema is JsonObject {
@@ -416,11 +466,8 @@ function fixedList(
   values: readonly unknown[],
   descriptions: readonly unknown[]
 ): JsonObject {
-  const [description, other] = distinct(descriptions);
   return {
-    ...(description === undefined || other !== undefined
-      ? {}
-      : { description }),
+    ...described(mergeDescriptions(descriptions)),
     ...(values.length === 1 ? { const: values[0] } : { enum: values }),
     ...(declared === "" ? {} : { type: declared }),
   };
@@ -430,34 +477,49 @@ function fixedList(
 // field reads as what any of its shapes could hold.
 function mergeValues(branches: readonly unknown[]): unknown[] {
   const { fixed, plain, plainDescriptions, rest } = groupValues(branches);
+  const plainTypes = new Set(plain);
   const lists: unknown[] = [];
+  const folded: unknown[] = [];
   for (const [declared, group] of fixed) {
     const values = distinct(group.values);
-    if (declared !== "" && values.length > fixedValueLimit) {
+    // Too many values, or a plain type that already holds them, read as
+    // that type.
+    if (
+      declared !== "" &&
+      (values.length > fixedValueLimit || plainTypes.has(declared))
+    ) {
       plain.push(declared);
-    } else if (declared === "" || !plain.includes(declared)) {
+      folded.push(...group.descriptions);
+    } else {
       lists.push(fixedList(declared, values, group.descriptions));
     }
   }
   if (plain.length === 0) {
     return [...lists, ...rest];
   }
-  const described = distinct(plainDescriptions).filter(
-    (description): description is string => typeof description === "string"
-  );
   return [
-    // A plain type already holds a list of its own type.
-    ...lists.filter(
-      (list) => !(isObject(list) && plain.includes(String(list.type)))
-    ),
+    ...lists,
     {
-      ...(described.length === 0
-        ? {}
-        : { description: described.join("\n\n") }),
+      ...described(mergeDescriptions([...plainDescriptions, ...folded])),
       type: typeValue(plain),
     },
     ...rest,
   ];
+}
+
+// What one shape allows a field to hold: its own declaration, else the
+// extension members it admits. A shape that only reopens a closed object
+// adds nothing, so a field keeps the type its other shapes declare.
+function fieldSchemas(shape: JsonObject, name: string): unknown[] {
+  if (isObject(shape.properties) && Object.hasOwn(shape.properties, name)) {
+    return [shape.properties[name]];
+  }
+  if (isObject(shape.patternProperties)) {
+    return [{}];
+  }
+  return isObject(shape.additionalProperties)
+    ? [shape.additionalProperties]
+    : [];
 }
 
 class Shapes {
@@ -515,8 +577,20 @@ class Shapes {
   // result type does: every field any shape has, required only where every
   // shape requires it.
   union(schema: JsonObject): unknown {
-    const { anyOf, ...rest } = schema;
+    const { anyOf, description, ...rest } = schema;
     const branches = anyOf as unknown[];
+    if (branches.some(acceptsAll)) {
+      return withOneUnion({ ...schema, anyOf: branches });
+    }
+    const outer = {
+      ...rest,
+      ...described(
+        mergeDescriptions([
+          description,
+          ...branches.filter(isNullSchema).map(descriptionOf),
+        ])
+      ),
+    };
     const objects = branches.filter((branch) =>
       objectShape(this.#resolve(branch))
     );
@@ -539,28 +613,27 @@ class Shapes {
     const options = branches.some(isNullSchema) ? nullable(merged) : merged;
     const [only] = options;
     return options.length === 1
-      ? combine(rest, only)
-      : { ...rest, anyOf: options };
+      ? combine(outer, only)
+      : { ...outer, anyOf: options };
   }
 
   #mergeObjects(shapes: readonly JsonObject[]): JsonObject {
-    const fields = new Map<string, unknown[]>();
-    for (const shape of shapes) {
-      for (const [name, value] of Object.entries(
-        isObject(shape.properties) ? shape.properties : {}
-      )) {
-        fields.set(name, [...(fields.get(name) ?? []), value]);
-      }
-    }
+    const names = distinct(
+      shapes.flatMap((shape) =>
+        Object.keys(isObject(shape.properties) ? shape.properties : {})
+      )
+    ) as string[];
     const required = shapes
       .map((shape) => (Array.isArray(shape.required) ? shape.required : []))
-      .reduce((common, names) => common.filter((name) => names.includes(name)));
+      .reduce((common, listed) =>
+        common.filter((name) => listed.includes(name))
+      );
     // Other keywords stay only where every shape agrees on them.
     const agreed = Object.fromEntries(
       Object.keys(shapes[0] ?? {})
         .filter(
           (key) =>
-            !["properties", "required"].includes(key) &&
+            !["description", "properties", "required"].includes(key) &&
             shapes.every(
               (shape) =>
                 Object.hasOwn(shape, key) && same(shape[key], shapes[0]?.[key])
@@ -570,13 +643,16 @@ class Shapes {
     );
     return {
       ...agreed,
-      ...(fields.size === 0
+      ...described(mergeDescriptions(shapes.map(descriptionOf))),
+      ...(names.length === 0
         ? {}
         : {
             properties: Object.fromEntries(
-              [...fields].map(([name, values]) => [
+              names.map((name) => [
                 name,
-                this.#alternatives(values),
+                this.#alternatives(
+                  shapes.flatMap((shape) => fieldSchemas(shape, name))
+                ),
               ])
             ),
           }),
@@ -761,12 +837,12 @@ function renamed(schema: unknown, names: ReadonlyMap<string, string>): unknown {
 
 function freeName(
   name: string,
-  joined: Readonly<JsonObject>,
+  joined: ReadonlyMap<string, unknown>,
   own: Readonly<JsonObject>
 ): string {
   let suffix = 2;
   while (
-    Object.hasOwn(joined, `${name}_${suffix}`) ||
+    joined.has(`${name}_${suffix}`) ||
     Object.hasOwn(own, `${name}_${suffix}`)
   ) {
     suffix += 1;
@@ -784,7 +860,8 @@ export function joinDefinitions(parts: readonly SchemaPart[]): {
   readonly definitions: JsonObject;
   readonly schemas: readonly unknown[];
 } {
-  const definitions: JsonObject = {};
+  // A Map keeps any definition name, __proto__ included, an ordinary key.
+  const definitions = new Map<string, unknown>();
   const schemas = parts.map(({ definitions: own, schema }) => {
     const names = new Map<string, string>();
     // A name is taken when its definition, read with this schema's renames,
@@ -794,8 +871,8 @@ export function joinDefinitions(parts: readonly SchemaPart[]): {
       for (const name of Object.keys(own)) {
         if (
           !names.has(name) &&
-          Object.hasOwn(definitions, name) &&
-          !same(definitions[name], renamed(own[name], names))
+          definitions.has(name) &&
+          !same(definitions.get(name), renamed(own[name], names))
         ) {
           names.set(name, freeName(name, definitions, own));
           changed = true;
@@ -803,9 +880,9 @@ export function joinDefinitions(parts: readonly SchemaPart[]): {
       }
     }
     for (const [name, definition] of Object.entries(own)) {
-      definitions[names.get(name) ?? name] = renamed(definition, names);
+      definitions.set(names.get(name) ?? name, renamed(definition, names));
     }
     return renamed(schema, names);
   });
-  return { definitions, schemas };
+  return { definitions: Object.fromEntries(definitions), schemas };
 }
