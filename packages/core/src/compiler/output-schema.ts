@@ -167,44 +167,14 @@ function mapSchema(
 }
 
 // One union per schema: oneOf reads as anyOf, since listed objects are open
-// and their branches can overlap, and a branch that accepts every value makes
-// its union say nothing.
-// An alternative that shows fields or names a definition documents a shape
-// worth listing even where another alternative accepts every value.
-function documentsShape(branch: unknown): boolean {
-  return (
-    isObject(branch) &&
-    !acceptsAll(branch) &&
-    (isObject(branch.properties) || typeof branch.$ref === "string")
-  );
-}
-
+// and their branches can overlap.
 function withOneUnion(schema: JsonObject): JsonObject {
   const { anyOf, oneOf, ...rest } = schema;
-  const unions = [anyOf, oneOf].filter((branches): branches is unknown[] =>
-    Array.isArray(branches)
-  );
-  // A union with a branch that accepts every value constrains nothing: it
-  // keeps only the alternatives that document a shape, beside an open one,
-  // and the descriptions of the rest.
-  const dropped: unknown[] = [];
-  const kept = unions.flatMap((branches) => {
-    if (!branches.some(acceptsAll)) {
-      return [branches];
-    }
-    const documented = branches.filter(documentsShape);
-    dropped.push(...branches.filter((branch) => !documented.includes(branch)));
-    return documented.length === 0 ? [] : [[{}, ...documented]];
-  });
-  const { description, ...others } = rest;
   return withUnions(
-    {
-      ...others,
-      ...described(
-        mergeDescriptions([description, ...dropped.map(descriptionOf)])
-      ),
-    },
-    kept
+    rest,
+    [anyOf, oneOf].filter((branches): branches is unknown[] =>
+      Array.isArray(branches)
+    )
   );
 }
 
@@ -235,11 +205,14 @@ function stripKeyword(
   omitted: ReadonlySet<string>
 ): unknown {
   switch (key) {
+    // A forbidden field stays false until shapes are merged: a shape that
+    // forbids it must not lend it the shape's extension members.
     case "properties":
       return Object.fromEntries(
-        Object.entries(value as JsonObject)
-          .filter(([name]) => !omitted.has(name))
-          .map(([name, child]) => [name, strip(child)])
+        Object.entries(value as JsonObject).map(([name, child]) => [
+          name,
+          omitted.has(name) ? false : strip(child),
+        ])
       );
     case "required": {
       const names = (value as string[]).filter((name) => !omitted.has(name));
@@ -310,6 +283,9 @@ function acceptsAnyJson(
   ) {
     return false;
   }
+  if (schema.anyOf.some((branch) => acceptsAnyJson(branch, anyValue))) {
+    return true;
+  }
   const covered = new Set<string>();
   for (const branch of schema.anyOf) {
     const unconstrained =
@@ -331,17 +307,23 @@ function acceptsAnyJson(
 }
 
 // The definitions that accept any JSON value, such as a recursive JSON value
-// type: a field typed by one says only that it holds some value.
+// type, with their descriptions: a field typed by one says only that it holds
+// some value, and what the definition says of it.
 function anyValueDefinitions(
   definitions: ReadonlyMap<string, unknown>
-): Set<string> {
+): Map<string, string | undefined> {
   let names = new Set(definitions.keys());
   for (;;) {
     const kept = new Set(
       [...names].filter((name) => acceptsAnyJson(definitions.get(name), names))
     );
     if (kept.size === names.size) {
-      return kept;
+      return new Map(
+        [...kept].map((name) => [
+          name,
+          mergeDescriptions([descriptionOf(definitions.get(name))]),
+        ])
+      );
     }
     names = kept;
   }
@@ -349,17 +331,20 @@ function anyValueDefinitions(
 
 function withoutReferences(
   schema: unknown,
-  names: ReadonlySet<string>
+  anyValue: ReadonlyMap<string, string | undefined>
 ): unknown {
   const converted = mapSchema(schema, (child) =>
-    withoutReferences(child, names)
+    withoutReferences(child, anyValue)
   );
   const name = isObject(schema) ? definitionName(schema.$ref) : undefined;
-  if (name === undefined || !names.has(name) || !isObject(converted)) {
+  if (name === undefined || !anyValue.has(name) || !isObject(converted)) {
     return converted;
   }
-  const { $ref: _reference, ...rest } = converted;
-  return rest;
+  const { $ref: _reference, description, ...rest } = converted;
+  return {
+    ...rest,
+    ...described(mergeDescriptions([description, anyValue.get(name)])),
+  };
 }
 
 function strip(schema: unknown): unknown {
@@ -449,8 +434,12 @@ function nullable(options: readonly unknown[]): unknown[] {
 }
 
 interface ValueGroups {
-  // Fixed values and their descriptions, by declared type ("" when none).
-  readonly fixed: Map<string, { descriptions: unknown[]; values: unknown[] }>;
+  // Fixed values and their descriptions, by the type of the values, and
+  // whether any of their schemas declared that type.
+  readonly fixed: Map<
+    string,
+    { declared: boolean; descriptions: unknown[]; values: unknown[] }
+  >;
   readonly plain: string[];
   readonly plainDescriptions: unknown[];
   readonly rest: unknown[];
@@ -463,6 +452,53 @@ function fixedValues(schema: JsonObject): unknown[] | undefined {
   return Array.isArray(schema.enum) ? schema.enum : undefined;
 }
 
+// The JSON type a fixed value has; integer where the schema declares it.
+function literalType(
+  value: unknown,
+  declared: readonly string[]
+): string | undefined {
+  if (value === null) {
+    return "null";
+  }
+  if (typeof value === "string" || typeof value === "boolean") {
+    return typeof value;
+  }
+  if (typeof value === "number") {
+    return Number.isInteger(value) && declared.includes("integer")
+      ? "integer"
+      : "number";
+  }
+}
+
+// A value-only branch that allows null splits into its other values and a
+// null branch, so null joins the union the same way wherever it came from.
+function withoutNull(branch: unknown): unknown[] {
+  if (!valueOnly(branch) || isNullSchema(branch)) {
+    return [branch];
+  }
+  const { const: _fixed, enum: _values, type, ...rest } = branch;
+  const values = fixedValues(branch);
+  const otherTypes = types(type).filter((name) => name !== "null");
+  const typed = otherTypes.length === 0 ? {} : { type: typeValue(otherTypes) };
+  if (values === undefined) {
+    if (!types(type).includes("null")) {
+      return [branch];
+    }
+    return otherTypes.length === 0
+      ? [{ type: "null" }]
+      : [{ ...rest, ...typed }, { type: "null" }];
+  }
+  if (!values.includes(null)) {
+    return [branch];
+  }
+  const others = values.filter((value) => value !== null);
+  if (others.length === 0) {
+    return [{ type: "null" }];
+  }
+  const listed = others.length === 1 ? { const: others[0] } : { enum: others };
+  return [{ ...rest, ...listed, ...typed }, { type: "null" }];
+}
+
 function groupValues(branches: readonly unknown[]): ValueGroups {
   const groups: ValueGroups = {
     fixed: new Map(),
@@ -472,18 +508,29 @@ function groupValues(branches: readonly unknown[]): ValueGroups {
   };
   for (const branch of branches) {
     const values = valueOnly(branch) ? fixedValues(branch) : undefined;
+    const declared = valueOnly(branch) ? types(branch.type) : [];
+    const literals = values?.map((value) => literalType(value, declared));
     if (
       valueOnly(branch) &&
       values !== undefined &&
-      (branch.type === undefined || typeof branch.type === "string")
+      literals?.every((name) => name !== undefined)
     ) {
-      const key = String(branch.type ?? "");
-      const group = groups.fixed.get(key) ?? { descriptions: [], values: [] };
-      group.values.push(...values);
-      group.descriptions.push(branch.description);
-      groups.fixed.set(key, group);
-    } else if (valueOnly(branch) && types(branch.type).length > 0) {
-      groups.plain.push(...types(branch.type));
+      values.forEach((value, index) => {
+        const key = literals[index] as string;
+        const group = groups.fixed.get(key) ?? {
+          declared: false,
+          descriptions: [],
+          values: [],
+        };
+        group.values.push(value);
+        group.descriptions.push(branch.description);
+        groups.fixed.set(key, {
+          ...group,
+          declared: group.declared || declared.length > 0,
+        });
+      });
+    } else if (valueOnly(branch) && values === undefined && declared.length) {
+      groups.plain.push(...declared);
       groups.plainDescriptions.push(branch.description);
     } else {
       groups.rest.push(branch);
@@ -493,14 +540,14 @@ function groupValues(branches: readonly unknown[]): ValueGroups {
 }
 
 function fixedList(
-  declared: string,
-  values: readonly unknown[],
-  descriptions: readonly unknown[]
+  type: string,
+  group: { declared: boolean; descriptions: unknown[] },
+  values: readonly unknown[]
 ): JsonObject {
   return {
-    ...described(mergeDescriptions(descriptions)),
+    ...described(mergeDescriptions(group.descriptions)),
     ...(values.length === 1 ? { const: values[0] } : { enum: values }),
-    ...(declared === "" ? {} : { type: declared }),
+    ...(group.declared ? { type } : {}),
   };
 }
 
@@ -516,13 +563,14 @@ function mergeValues(branches: readonly unknown[]): unknown[] {
     // Too many values, or a plain type that already holds them, read as
     // that type.
     if (
-      declared !== "" &&
-      (values.length > fixedValueLimit || plainTypes.has(declared))
+      values.length > fixedValueLimit ||
+      plainTypes.has(declared) ||
+      (declared === "integer" && plainTypes.has("number"))
     ) {
       plain.push(declared);
       folded.push(...group.descriptions);
     } else {
-      lists.push(fixedList(declared, values, group.descriptions));
+      lists.push(fixedList(declared, group, values));
     }
   }
   if (plain.length === 0) {
@@ -538,19 +586,62 @@ function mergeValues(branches: readonly unknown[]): unknown[] {
   ];
 }
 
-// What one shape allows a field to hold: its own declaration, else the
-// extension members it admits. A shape that only reopens a closed object
-// adds nothing, so a field keeps the type its other shapes declare.
+// What one shape allows a field to hold: its own declaration (none where it
+// forbids the field), else the extension members it admits, without their
+// own description. A shape that only reopens a closed object adds nothing,
+// so a field keeps the type its other shapes declare.
 function fieldSchemas(shape: JsonObject, name: string): unknown[] {
   if (isObject(shape.properties) && Object.hasOwn(shape.properties, name)) {
-    return [shape.properties[name]];
+    const declared = shape.properties[name];
+    return declared === false ? [] : [declared];
   }
   if (isObject(shape.patternProperties)) {
     return [{}];
   }
-  return isObject(shape.additionalProperties)
-    ? [shape.additionalProperties]
-    : [];
+  if (!isObject(shape.additionalProperties)) {
+    return [];
+  }
+  const { description: _description, ...members } = shape.additionalProperties;
+  return [members];
+}
+
+// Whether a schema shows fields, names a definition or holds a schema that
+// does: what a union keeps beside an alternative that accepts every value.
+function carriesStructure(schema: unknown): boolean {
+  if (!isObject(schema) || acceptsAll(schema)) {
+    return false;
+  }
+  if (
+    isObject(schema.properties) ||
+    isObject(schema.patternProperties) ||
+    typeof schema.$ref === "string"
+  ) {
+    return true;
+  }
+  return [
+    schema.items,
+    schema.additionalProperties,
+    ...[schema.prefixItems, schema.allOf, schema.anyOf].flatMap((children) =>
+      Array.isArray(children) ? children : []
+    ),
+  ].some(carriesStructure);
+}
+
+// A branch that is only a union, perhaps described, joins its parent union.
+function flattened(branches: readonly unknown[], descriptions: unknown[]) {
+  return branches.flatMap((branch): unknown[] => {
+    if (
+      isObject(branch) &&
+      Array.isArray(branch.anyOf) &&
+      Object.keys(branch).every(
+        (key) => key === "anyOf" || key === "description"
+      )
+    ) {
+      descriptions.push(branch.description);
+      return flattened(branch.anyOf, descriptions);
+    }
+    return [branch];
+  });
 }
 
 class Shapes {
@@ -606,27 +697,30 @@ class Shapes {
 
   // A union of object shapes reads as one object, the way a hand-written
   // result type does: every field any shape has, required only where every
-  // shape requires it.
+  // shape requires it. A union with an alternative that accepts every value
+  // constrains nothing; it keeps the alternatives that carry structure beside
+  // an open one, and every description.
   union(schema: JsonObject): unknown {
     const { anyOf, description, ...rest } = schema;
-    const branches = anyOf as unknown[];
-    if (branches.some(acceptsAll)) {
-      return withOneUnion({ ...schema, anyOf: branches });
-    }
-    const outer = {
-      ...rest,
-      ...described(
-        mergeDescriptions([
-          description,
-          ...branches.filter(isNullSchema).map(descriptionOf),
-        ])
-      ),
-    };
-    const objects = branches.filter((branch) =>
+    const descriptions: unknown[] = [description];
+    const branches = distinct(
+      flattened(anyOf as unknown[], descriptions).flatMap(withoutNull)
+    );
+    const open = branches.some(acceptsAll);
+    const allowsNull = branches.some(isNullSchema);
+    descriptions.push(
+      ...branches
+        .filter((branch) => acceptsAll(branch) || isNullSchema(branch))
+        .map(descriptionOf)
+    );
+    const closed = branches.filter(
+      (branch) => !(acceptsAll(branch) || isNullSchema(branch))
+    );
+    const objects = closed.filter((branch) =>
       objectShape(this.#resolve(branch))
     );
-    const others = branches
-      .filter((branch) => !(isNullSchema(branch) || objects.includes(branch)))
+    const others = closed
+      .filter((branch) => !objects.includes(branch))
       .map((branch) => {
         const resolved = this.#resolve(branch);
         return valueOnly(resolved) ? resolved : branch;
@@ -641,7 +735,16 @@ class Shapes {
         : objects),
       ...mergeValues(others),
     ];
-    const options = branches.some(isNullSchema) ? nullable(merged) : merged;
+    if (open) {
+      const kept = merged.filter(carriesStructure);
+      descriptions.push(
+        ...merged.filter((option) => !kept.includes(option)).map(descriptionOf)
+      );
+      const outer = { ...rest, ...described(mergeDescriptions(descriptions)) };
+      return kept.length === 0 ? outer : { ...outer, anyOf: [{}, ...kept] };
+    }
+    const outer = { ...rest, ...described(mergeDescriptions(descriptions)) };
+    const options = allowsNull ? nullable(merged) : merged;
     const [only] = options;
     return options.length === 1
       ? combine(outer, only)
@@ -702,6 +805,9 @@ class Shapes {
 
   #alternatives(values: readonly unknown[]): unknown {
     const options = distinct(values);
+    if (options.length === 0) {
+      return false;
+    }
     if (options.length === 1) {
       return options[0];
     }
@@ -836,6 +942,22 @@ function spellOutDefinitions(
       };
 }
 
+// Fields left forbidden after merging are dropped: a listed object is open,
+// so leaving them out only widens it.
+function withoutForbidden(schema: unknown): unknown {
+  const converted = mapSchema(schema, withoutForbidden);
+  if (!(isObject(converted) && isObject(converted.properties))) {
+    return converted;
+  }
+  const { properties, ...rest } = converted;
+  const allowed = Object.entries(properties).filter(
+    ([, child]) => child !== false
+  );
+  return allowed.length === 0
+    ? rest
+    : { ...rest, properties: Object.fromEntries(allowed) };
+}
+
 /**
  * Lists a tool's output the way a reader needs it: one object per result,
  * named definitions only where they are shared, and no keyword that only
@@ -862,13 +984,20 @@ export function advertisedOutputSchema(
       ])
   );
   const shapes = new Shapes(sources);
-  const root = shapes.simplify(strip(withoutReferences(strip(body), anyValue)));
+  const root = withoutForbidden(
+    shapes.simplify(strip(withoutReferences(strip(body), anyValue)))
+  );
   if (!isObject(root)) {
     throw new Error("invalid_output_schema");
   }
   return spellOutDefinitions(
     root,
-    new Map([...sources.keys()].map((name) => [name, shapes.definition(name)]))
+    new Map(
+      [...sources.keys()].map((name) => [
+        name,
+        withoutForbidden(shapes.definition(name)),
+      ])
+    )
   );
 }
 

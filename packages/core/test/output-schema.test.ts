@@ -702,3 +702,221 @@ describe("advertisedOutputSchema edge shapes", () => {
     });
   });
 });
+
+describe("advertisedOutputSchema merging rules", () => {
+  const jsonValue = {
+    anyOf: [
+      { type: "string" },
+      { type: "number" },
+      { type: "boolean" },
+      { type: "null" },
+      { items: { $ref: "#/$defs/JsonValue" }, type: "array" },
+      {
+        additionalProperties: { $ref: "#/$defs/JsonValue" },
+        type: "object",
+      },
+    ],
+    description: "Any JSON value.",
+  };
+
+  it("never lends a forbidden field a shape's extension members", () => {
+    const sticker = {
+      properties: {
+        placement: { description: "Where the sticker sits.", type: "string" },
+      },
+      type: "object",
+    };
+    const listed = advertisedOutputSchema(
+      output(
+        {
+          anyOf: [
+            {
+              additionalProperties: {
+                additionalProperties: { $ref: "#/$defs/JsonValue" },
+                type: "object",
+              },
+              properties: { imessage: { not: {} } },
+              type: "object",
+            },
+            {
+              properties: {
+                imessage: { properties: { sticker }, type: "object" },
+              },
+              type: "object",
+            },
+          ],
+        },
+        { JsonValue: jsonValue }
+      )
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        properties: {
+          imessage: { properties: { sticker }, type: "object" },
+        },
+      },
+    });
+  });
+
+  it("merges a nullable fixed value with the other shapes' values", () => {
+    const listed = advertisedOutputSchema(
+      output({
+        anyOf: [
+          {
+            properties: {
+              state: {
+                anyOf: [
+                  { const: "succeeded", type: "string" },
+                  { type: "null" },
+                ],
+              },
+            },
+            type: "object",
+          },
+          {
+            properties: { state: { const: "failed", type: "string" } },
+            type: "object",
+          },
+        ],
+      })
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        properties: {
+          state: {
+            enum: ["succeeded", "failed", null],
+            type: ["null", "string"],
+          },
+        },
+      },
+    });
+  });
+
+  it("lists more than ten untyped fixed values by their type", () => {
+    const listed = advertisedOutputSchema(
+      output({
+        anyOf: Array.from({ length: 11 }, (_, index) => ({
+          properties: { code: { const: `CODE_${index}` } },
+          type: "object",
+        })),
+      })
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: { properties: { code: { type: "string" } } },
+    });
+  });
+
+  it("flattens nested unions and keeps structure beside an open alternative", () => {
+    const retirement = {
+      properties: { reason: { type: "string" } },
+      type: "object",
+    };
+    const listed = advertisedOutputSchema(
+      output(
+        {
+          properties: {
+            nested: {
+              anyOf: [
+                { $ref: "#/$defs/Retirement" },
+                { anyOf: [{ $ref: "#/$defs/Retirement" }, { type: "null" }] },
+              ],
+            },
+            open: {
+              anyOf: [
+                {},
+                {
+                  anyOf: [
+                    {},
+                    {
+                      properties: { a: { type: "string" } },
+                      type: "object",
+                    },
+                  ],
+                },
+                { properties: { b: { type: "number" } }, type: "object" },
+                {
+                  items: { $ref: "#/$defs/Retirement" },
+                  type: "array",
+                },
+              ],
+            },
+          },
+          type: "object",
+        },
+        { Retirement: retirement }
+      )
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        properties: {
+          nested: { anyOf: [retirement, { type: "null" }] },
+          open: {
+            anyOf: [
+              {},
+              {
+                properties: { a: { type: "string" }, b: { type: "number" } },
+                type: "object",
+              },
+              { items: retirement, type: "array" },
+            ],
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps an any-value definition's description where it is used", () => {
+    const listed = advertisedOutputSchema(
+      output(
+        {
+          properties: {
+            error: {
+              anyOf: [
+                {
+                  additionalProperties: { $ref: "#/$defs/JsonValue" },
+                  properties: { code: { type: "string" } },
+                  type: "object",
+                },
+                {
+                  additionalProperties: { $ref: "#/$defs/JsonValue" },
+                  properties: {
+                    code: { type: "string" },
+                    reason: { description: "Why it failed.", type: "string" },
+                  },
+                  type: "object",
+                },
+              ],
+            },
+            payload: { $ref: "#/$defs/JsonValue" },
+          },
+          type: "object",
+        },
+        { JsonValue: jsonValue }
+      )
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        properties: {
+          error: {
+            properties: { reason: { description: "Why it failed." } },
+          },
+          payload: { description: "Any JSON value." },
+        },
+      },
+    });
+    expect(listed.properties).not.toMatchObject({
+      data: {
+        properties: {
+          error: {
+            properties: { reason: { type: expect.anything() } },
+          },
+        },
+      },
+    });
+  });
+});
