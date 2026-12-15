@@ -9,7 +9,6 @@ import { makeCompileInput } from "./fixtures.js";
 
 const idempotencyPattern = /idempotency/iu;
 const releaseIdentityPattern = /^[a-f0-9]{64}$/u;
-const advertisedSuccessDefinition = /^#\/\$defs\/success_200_/u;
 const externalDocsLink =
   /\n\nAPI reference: https:\/\/example\.com\/get-project$/u;
 
@@ -215,27 +214,38 @@ describe("compileRelease", () => {
         type: "object",
       },
     });
-    const schema = capability(
-      compileRelease(input),
-      "listOperations"
-    ).outputSchema;
-    const validate = new AjvJsonSchemaValidator().getValidator(schema);
-    expect(
-      validate({
-        data: { nextPageToken: "opaque", operations: [] },
-        status: 200,
-      }).valid
-    ).toBe(true);
-    expect(validate({ data: { operations: [] }, status: 200 }).valid).toBe(
-      true
-    );
-    expect(
-      validate({ data: { nextPageToken: "x", operations: [] }, status: 200 })
-        .valid
-    ).toBe(false);
-    expect(
-      validate({ data: { extra: true, operations: [] }, status: 200 }).valid
-    ).toBe(true);
+    const compiled = capability(compileRelease(input), "listOperations");
+    const [representation] = compiled.successRepresentations;
+    if (!(representation && "schema" in representation)) {
+      throw new Error("missing success representation");
+    }
+    const validator = new AjvJsonSchemaValidator();
+    const output = validator.getValidator(compiled.outputSchema);
+    const response = validator.getValidator(representation.schema);
+    const read = (data: unknown) => [
+      output({ data, status: 200 }).valid,
+      response(data).valid,
+    ];
+    expect(read({ nextPageToken: "opaque", operations: [] })).toEqual([
+      true,
+      true,
+    ]);
+    expect(read({ operations: [] })).toEqual([true, true]);
+    // The listed schema leaves length limits to the response check.
+    expect(read({ nextPageToken: "x", operations: [] })).toEqual([true, false]);
+    expect(read({ extra: true, operations: [] })).toEqual([true, true]);
+    expect(compiled.outputSchema).toMatchObject({
+      properties: {
+        data: {
+          properties: {
+            nextPageToken: {
+              description: "Opaque continuation token",
+              type: "string",
+            },
+          },
+        },
+      },
+    });
   });
 
   it("reads success responses openly while request bodies stay closed", () => {
@@ -332,17 +342,19 @@ describe("compileRelease", () => {
       expect(read({ ...resource, added: true, state: "provisioning" })).toEqual(
         [true, true]
       );
-      // The `if` predicate keeps its enum, so only retired resources need an owner.
+      // The `if` predicate keeps its enum, so only retired resources need an
+      // owner; the listed schema leaves predicates and forbidden fields to the
+      // response check.
       const { owner: _owner, ...withoutOwner } = resource;
       expect(read({ ...withoutOwner, state: "provisioning" })).toEqual([
         true,
         true,
       ]);
       expect(read({ ...withoutOwner, state: "retired" })).toEqual([
-        false,
+        true,
         false,
       ]);
-      expect(read({ ...resource, failure: "x" })).toEqual([false, false]);
+      expect(read({ ...resource, failure: "x" })).toEqual([true, false]);
       expect(read({ ...resource, kind: "other" })).toEqual([false, false]);
       expect(read({ ...resource, state: 1 })).toEqual([false, false]);
       const { state: _state, ...withoutState } = resource;
@@ -406,9 +418,10 @@ describe("compileRelease", () => {
         output({ data, status: 200 }).valid,
         response(data).valid,
       ];
-      // An opened Code would make `not` reject every string.
+      // An opened Code would make `not` reject every string. The listed
+      // schema leaves the predicate to the response check.
       expect(read({ previous: "b" })).toEqual([true, true]);
-      expect(read({ previous: "a" })).toEqual([false, false]);
+      expect(read({ previous: "a" })).toEqual([true, false]);
       expect(read({ added: true, code: "b" })).toEqual([true, true]);
     }
   });
@@ -1251,7 +1264,7 @@ describe("compileRelease", () => {
     expect(initialBranch.properties.body).toEqual({ type: "string" });
   });
 
-  it("lifts success definitions to the advertised output schema root", () => {
+  it("spells out a success definition used once in the listed output schema", () => {
     const result = compileRelease(
       makeCompileInput({
         operation: {
@@ -1272,19 +1285,10 @@ describe("compileRelease", () => {
     );
 
     const item = capability(result);
-    const output = item.outputSchema as {
-      $defs: Record<string, unknown>;
-      oneOf: Array<{ properties: { data: { $ref: string } } }>;
-    };
-    const branch = output.oneOf.at(0);
-    if (branch === undefined) {
-      throw new Error("missing advertised success branch");
-    }
-    const reference = branch.properties.data.$ref;
-
-    expect(reference).toMatch(advertisedSuccessDefinition);
-    expect(output.$defs[reference.slice("#/$defs/".length)]).toEqual({
-      type: "string",
+    expect(item.outputSchema).toEqual({
+      properties: { data: { type: "string" }, status: { const: 200 } },
+      required: ["status", "data"],
+      type: "object",
     });
     expect(item.successRepresentations).toMatchObject([
       {
@@ -1296,7 +1300,7 @@ describe("compileRelease", () => {
     ]);
   });
 
-  it("namespaces independent success definition roots in the advertised schema", () => {
+  it("keeps independent success definitions apart in the listed schema", () => {
     const result = compileRelease(
       makeCompileInput({
         operation: {
@@ -1331,29 +1335,17 @@ describe("compileRelease", () => {
         },
       })
     );
-    const output = capability(result).outputSchema as {
-      $defs: Record<string, unknown>;
-      oneOf: Array<{
-        properties: {
-          data: { $ref?: string; anyOf?: Array<{ $ref: string }> };
-        };
-      }>;
-    };
-    const data = output.oneOf.flatMap(
-      (branch) =>
-        branch.properties.data.anyOf ?? [
-          branch.properties.data as { $ref: string },
-        ]
-    );
-    const names = data.map((schema) => schema.$ref?.slice("#/$defs/".length));
+    const validator = new AjvJsonSchemaValidator();
+    const output = validator.getValidator(capability(result).outputSchema);
+    const read = (status: number, data: unknown) =>
+      output({ data, status }).valid;
 
-    expect(new Set(names).size).toBe(3);
-    expect(names).toHaveLength(3);
-    expect(names.map((name) => output.$defs[name ?? ""])).toEqual([
-      { type: "string" },
-      { type: "number" },
-      { type: "boolean" },
-    ]);
+    // Each representation names its own Value; the listed schema keeps all three.
+    expect(read(200, "text")).toBe(true);
+    expect(read(200, 1)).toBe(true);
+    expect(read(202, true)).toBe(true);
+    expect(read(200, null)).toBe(false);
+    expect(read(201, "text")).toBe(false);
   });
 
   it("keeps local definitions distinct from colliding component definitions", () => {
@@ -1510,7 +1502,7 @@ describe("compileRelease", () => {
     ).toThrow("invalid_success_status");
   });
 
-  it("does not rewrite reference-shaped JSON literals while aliasing advertised schemas", () => {
+  it("does not rewrite reference-shaped JSON literals in the listed schema", () => {
     const result = compileRelease(
       makeCompileInput({
         operation: {
@@ -1534,28 +1526,14 @@ describe("compileRelease", () => {
         },
       })
     );
-    const output = capability(result).outputSchema as {
-      oneOf: Array<{
-        properties: {
-          data: {
-            const: unknown;
-            default: unknown;
-            enum: unknown;
-            examples: unknown;
-          };
-        };
-      }>;
-    };
-    const branch = output.oneOf.at(0);
-    if (branch === undefined) {
-      throw new Error("missing advertised literal branch");
-    }
-
-    expect(branch.properties.data).toMatchObject({
-      const: { $ref: "#/$defs/Value" },
-      default: { $ref: "#/$defs/Value" },
-      enum: [{ $ref: "#/$defs/Value" }],
-      examples: [{ $ref: "#/$defs/Value" }],
+    expect(capability(result).outputSchema).toMatchObject({
+      properties: {
+        data: {
+          const: { $ref: "#/$defs/Value" },
+          enum: [{ $ref: "#/$defs/Value" }],
+          properties: { value: { type: "string" } },
+        },
+      },
     });
   });
 
@@ -1699,7 +1677,7 @@ describe("compileRelease", () => {
     });
   });
 
-  it("builds a status-discriminated JSON success schema", () => {
+  it("lists every success status in one result object", () => {
     const result = compileRelease(
       makeCompileInput({
         operation: {
@@ -1716,18 +1694,12 @@ describe("compileRelease", () => {
       })
     );
 
-    expect(capability(result).outputSchema).toMatchObject({
-      oneOf: [
-        {
-          properties: { data: { type: "string" }, status: { const: 200 } },
-          required: ["status", "data"],
-        },
-        {
-          properties: { data: { type: "number" }, status: { const: 202 } },
-          required: ["status", "data"],
-        },
-        { properties: { status: { const: 204 } }, required: ["status"] },
-      ],
+    expect(capability(result).outputSchema).toEqual({
+      properties: {
+        data: { type: ["number", "string"] },
+        status: { enum: [200, 202, 204] },
+      },
+      required: ["status"],
       type: "object",
     });
   });
@@ -1746,13 +1718,14 @@ describe("compileRelease", () => {
     expect(capability(result).successRepresentations).toEqual([
       { status: 202 },
     ]);
-    expect(capability(result).outputSchema).toMatchObject({
-      oneOf: [{ properties: { status: { const: 202 } }, required: ["status"] }],
+    expect(capability(result).outputSchema).toEqual({
+      properties: { status: { const: 202 } },
+      required: ["status"],
       type: "object",
     });
   });
 
-  it("uses anyOf for multiple JSON representations of one status", () => {
+  it("lists one shape for identical JSON representations of one status", () => {
     const result = compileRelease(
       makeCompileInput({
         operation: {
@@ -1767,12 +1740,8 @@ describe("compileRelease", () => {
         },
       })
     );
-    const output = capability(result).outputSchema as {
-      oneOf: Array<{ properties: { data: unknown } }>;
-    };
-
-    expect(output.oneOf.at(0)?.properties.data).toEqual({
-      anyOf: [{ type: "string" }, { type: "string" }],
+    expect(capability(result).outputSchema).toMatchObject({
+      properties: { data: { type: "string" } },
     });
     expect(capability(result).successRepresentations).toEqual([
       {
@@ -1877,22 +1846,13 @@ describe("compileRelease", () => {
       },
       { status: 204 },
     ]);
-    expect(item.outputSchema).toMatchObject({
-      oneOf: [
-        {
-          properties: {
-            data: { anyOf: [{ type: "number" }, { type: "string" }] },
-            status: { const: 200 },
-          },
-        },
-        {
-          properties: {
-            data: { type: "boolean" },
-            status: { const: 202 },
-          },
-        },
-        { properties: { status: { const: 204 } } },
-      ],
+    expect(item.outputSchema).toEqual({
+      properties: {
+        data: { type: ["boolean", "number", "string"] },
+        status: { enum: [200, 202, 204] },
+      },
+      required: ["status"],
+      type: "object",
     });
   });
 
