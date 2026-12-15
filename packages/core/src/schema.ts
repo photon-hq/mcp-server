@@ -539,9 +539,23 @@ export function withoutDiscriminatorNote(
 ): string | undefined {
   const kept = description
     .split("\n\n")
-    .filter((paragraph) => !paragraph.startsWith(`${discriminatorNoteLabel}: `))
+    .filter((paragraph) => !isDiscriminatorNote(paragraph))
     .join("\n\n");
   return kept.length > 0 ? kept : undefined;
+}
+
+// Only the note closeSchema writes: the label and a discriminator object.
+function isDiscriminatorNote(paragraph: string): boolean {
+  const label = `${discriminatorNoteLabel}: `;
+  if (!paragraph.startsWith(label)) {
+    return false;
+  }
+  try {
+    const note: unknown = JSON.parse(paragraph.slice(label.length));
+    return isObject(note) && typeof note.propertyName === "string";
+  } catch {
+    return false;
+  }
 }
 
 /** Validates the release's already-closed schema contract without rewriting it. */

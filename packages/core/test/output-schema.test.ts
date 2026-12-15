@@ -612,3 +612,93 @@ describe("joinDefinitions with any definition name", () => {
     });
   });
 });
+
+describe("advertisedOutputSchema edge shapes", () => {
+  it("never spells out a chain of shared definitions into a larger schema", () => {
+    const name = (level: number) => `Level${level}`.padEnd(128, "x");
+    const definitions: Schema = { [name(10)]: { type: "string" } };
+    for (let level = 0; level < 10; level += 1) {
+      const next = { $ref: `#/$defs/${name(level + 1)}` };
+      definitions[name(level)] = {
+        properties: { left: next, right: next },
+        type: "object",
+      };
+    }
+    const original = output({ $ref: `#/$defs/${name(0)}` }, definitions);
+    const listed = advertisedOutputSchema(original);
+
+    expect(JSON.stringify(listed).length).toBeLessThanOrEqual(
+      JSON.stringify(original).length
+    );
+  });
+
+  it("keeps a documented alternative beside one that accepts every value", () => {
+    const listed = advertisedOutputSchema(
+      output({
+        anyOf: [
+          {},
+          {
+            properties: { id: { description: "Message ID", type: "string" } },
+            type: "object",
+          },
+        ],
+      })
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        anyOf: [
+          {},
+          {
+            properties: { id: { description: "Message ID", type: "string" } },
+          },
+        ],
+      },
+    });
+  });
+
+  it("drops extension members whose pattern coverage differs between shapes", () => {
+    const shape = (pattern: string) => ({
+      additionalProperties: { type: "integer" },
+      patternProperties: { [pattern]: { type: "string" } },
+      type: "object",
+    });
+    const original = output({ anyOf: [shape("^a"), shape("^b")] });
+    const listed = advertisedOutputSchema(original);
+    const data = { alpha: "ok" };
+
+    expect(accepts(original, { data, status: 200 })).toEqual([true, true]);
+    expect(accepts(listed, { data, status: 200 })).toEqual([true, true]);
+  });
+
+  it("keeps a producer description that starts like the discriminator note", () => {
+    const listed = advertisedOutputSchema(
+      output({
+        description: "Discriminator: the field that names the variant.",
+        type: "object",
+      })
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: { description: "Discriminator: the field that names the variant." },
+    });
+  });
+
+  it("keeps the descriptions of allOf parts and array items", () => {
+    const listed = advertisedOutputSchema(
+      output({
+        allOf: [{ description: "Sorted newest first." }],
+        items: { description: "One delivery attempt." },
+        type: "array",
+      })
+    );
+
+    expect(listed.properties).toMatchObject({
+      data: {
+        description: "Sorted newest first.",
+        items: { description: "One delivery attempt." },
+        type: "array",
+      },
+    });
+  });
+});

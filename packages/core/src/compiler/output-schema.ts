@@ -169,22 +169,43 @@ function mapSchema(
 // One union per schema: oneOf reads as anyOf, since listed objects are open
 // and their branches can overlap, and a branch that accepts every value makes
 // its union say nothing.
+// An alternative that shows fields or names a definition documents a shape
+// worth listing even where another alternative accepts every value.
+function documentsShape(branch: unknown): boolean {
+  return (
+    isObject(branch) &&
+    !acceptsAll(branch) &&
+    (isObject(branch.properties) || typeof branch.$ref === "string")
+  );
+}
+
 function withOneUnion(schema: JsonObject): JsonObject {
   const { anyOf, oneOf, ...rest } = schema;
   const unions = [anyOf, oneOf].filter((branches): branches is unknown[] =>
     Array.isArray(branches)
   );
-  const saying = unions.filter((branches) => !branches.some(acceptsAll));
-  // A union that accepts every value says nothing but its descriptions.
-  const description = mergeDescriptions([
-    rest.description,
-    ...unions
-      .filter((branches) => !saying.includes(branches))
-      .flat()
-      .map(descriptionOf),
-  ]);
-  const { description: _description, ...others } = rest;
-  return withUnions({ ...others, ...described(description) }, saying);
+  // A union with a branch that accepts every value constrains nothing: it
+  // keeps only the alternatives that document a shape, beside an open one,
+  // and the descriptions of the rest.
+  const dropped: unknown[] = [];
+  const kept = unions.flatMap((branches) => {
+    if (!branches.some(acceptsAll)) {
+      return [branches];
+    }
+    const documented = branches.filter(documentsShape);
+    dropped.push(...branches.filter((branch) => !documented.includes(branch)));
+    return documented.length === 0 ? [] : [[{}, ...documented]];
+  });
+  const { description, ...others } = rest;
+  return withUnions(
+    {
+      ...others,
+      ...described(
+        mergeDescriptions([description, ...dropped.map(descriptionOf)])
+      ),
+    },
+    kept
+  );
 }
 
 function withUnions(
@@ -231,7 +252,9 @@ function stripKeyword(
       return isObject(value) ? strip(value) : undefined;
     case "items": {
       const child = isObject(value) ? strip(value) : undefined;
-      return acceptsAll(child) ? undefined : child;
+      return isObject(child) && Object.keys(child).length > 0
+        ? child
+        : undefined;
     }
     case "patternProperties":
       return Object.fromEntries(
@@ -357,7 +380,15 @@ function strip(schema: unknown): unknown {
       kept[key] = stripped;
     }
   }
-  return withOneUnion(kept);
+  // An allOf part that only describes adds its text to the schema it joins.
+  const partDescriptions = Array.isArray(schema.allOf)
+    ? schema.allOf.map(strip).filter(acceptsAll).map(descriptionOf)
+    : [];
+  const { description, ...others } = kept;
+  return withOneUnion({
+    ...others,
+    ...described(mergeDescriptions([description, ...partDescriptions])),
+  });
 }
 
 // Puts a schema's own keywords and the one shape its union became together.
@@ -637,7 +668,16 @@ class Shapes {
             shapes.every(
               (shape) =>
                 Object.hasOwn(shape, key) && same(shape[key], shapes[0]?.[key])
-            )
+            ) &&
+            // Extension members apply to the keys no pattern covers, so they
+            // stay only where every shape has the same patterns.
+            (key !== "additionalProperties" ||
+              shapes.every((shape) =>
+                same(
+                  shape.patternProperties ?? null,
+                  shapes[0]?.patternProperties ?? null
+                )
+              ))
         )
         .map((key) => [key, shapes[0]?.[key]])
     );
@@ -758,11 +798,22 @@ function spellOutDefinitions(
     for (const definition of remaining.values()) {
       countReferences(definition, counts);
     }
+    const fitting = new Set(
+      [...remaining]
+        .filter(
+          ([name, definition]) =>
+            !reachable(definition, remaining).has(name) &&
+            spelledOutFits(name, definition, counts.get(name) ?? 0)
+        )
+        .map(([name]) => name)
+    );
+    // A definition is spelled out only once the ones it uses are, so each
+    // is measured at the size it is copied at.
     const inlined = new Map(
       [...remaining].filter(
         ([name, definition]) =>
-          !reachable(definition, remaining).has(name) &&
-          spelledOutFits(name, definition, counts.get(name) ?? 0)
+          fitting.has(name) &&
+          ![...referencedNames(definition)].some((used) => fitting.has(used))
       )
     );
     if (inlined.size === 0) {
