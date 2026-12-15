@@ -306,16 +306,49 @@ function acceptsAnyJson(
   return jsonTypes.every((name) => covered.has(name));
 }
 
-// The definitions that accept any JSON value, such as a recursive JSON value
-// type, with their descriptions: a field typed by one says only that it holds
-// some value, and what the definition says of it.
+// Whether a schema shows fields or names a definition, other than one that
+// accepts any value, anywhere inside it: what a union keeps beside an
+// alternative that accepts every value.
+function carriesStructure(
+  schema: unknown,
+  anyValue: ReadonlySet<string> = new Set()
+): boolean {
+  if (!isObject(schema)) {
+    return false;
+  }
+  const reference = definitionName(schema.$ref);
+  if (
+    isObject(schema.properties) ||
+    isObject(schema.patternProperties) ||
+    (typeof schema.$ref === "string" &&
+      (reference === undefined || !anyValue.has(reference)))
+  ) {
+    return true;
+  }
+  return [
+    schema.items,
+    schema.additionalProperties,
+    ...[schema.prefixItems, schema.allOf, schema.anyOf].flatMap((children) =>
+      Array.isArray(children) ? children : []
+    ),
+  ].some((child) => carriesStructure(child, anyValue));
+}
+
+// The definitions that accept any JSON value and show no fields, such as a
+// recursive JSON value type, with their descriptions: a field typed by one
+// says only that it holds some value, and what the definition says of it. A
+// definition that also documents fields stays, for its union to list them.
 function anyValueDefinitions(
   definitions: ReadonlyMap<string, unknown>
 ): Map<string, string | undefined> {
   let names = new Set(definitions.keys());
   for (;;) {
     const kept = new Set(
-      [...names].filter((name) => acceptsAnyJson(definitions.get(name), names))
+      [...names].filter(
+        (name) =>
+          acceptsAnyJson(definitions.get(name), names) &&
+          !carriesStructure(definitions.get(name), names)
+      )
     );
     if (kept.size === names.size) {
       return new Map(
@@ -485,7 +518,7 @@ function withoutNull(branch: unknown): unknown[] {
       return [branch];
     }
     return otherTypes.length === 0
-      ? [{ type: "null" }]
+      ? [{ ...rest, type: "null" }]
       : [{ ...rest, ...typed }, { type: "null" }];
   }
   if (!values.includes(null)) {
@@ -493,7 +526,7 @@ function withoutNull(branch: unknown): unknown[] {
   }
   const others = values.filter((value) => value !== null);
   if (others.length === 0) {
-    return [{ type: "null" }];
+    return [{ ...rest, type: "null" }];
   }
   const listed = others.length === 1 ? { const: others[0] } : { enum: others };
   return [{ ...rest, ...listed, ...typed }, { type: "null" }];
@@ -605,28 +638,6 @@ function fieldSchemas(shape: JsonObject, name: string): unknown[] {
   return [members];
 }
 
-// Whether a schema shows fields, names a definition or holds a schema that
-// does: what a union keeps beside an alternative that accepts every value.
-function carriesStructure(schema: unknown): boolean {
-  if (!isObject(schema) || acceptsAll(schema)) {
-    return false;
-  }
-  if (
-    isObject(schema.properties) ||
-    isObject(schema.patternProperties) ||
-    typeof schema.$ref === "string"
-  ) {
-    return true;
-  }
-  return [
-    schema.items,
-    schema.additionalProperties,
-    ...[schema.prefixItems, schema.allOf, schema.anyOf].flatMap((children) =>
-      Array.isArray(children) ? children : []
-    ),
-  ].some(carriesStructure);
-}
-
 // A branch that is only a union, perhaps described, joins its parent union.
 function flattened(branches: readonly unknown[], descriptions: unknown[]) {
   return branches.flatMap((branch): unknown[] => {
@@ -736,7 +747,7 @@ class Shapes {
       ...mergeValues(others),
     ];
     if (open) {
-      const kept = merged.filter(carriesStructure);
+      const kept = merged.filter((option) => carriesStructure(option));
       descriptions.push(
         ...merged.filter((option) => !kept.includes(option)).map(descriptionOf)
       );

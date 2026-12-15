@@ -920,3 +920,53 @@ describe("advertisedOutputSchema merging rules", () => {
     });
   });
 });
+
+describe("advertisedOutputSchema documented alternatives", () => {
+  it("keeps the fields of a definition that also accepts any value", () => {
+    const details = {
+      properties: { id: { description: "Message ID", type: "string" } },
+      type: "object",
+    };
+    const listed = advertisedOutputSchema(
+      output(
+        {
+          properties: {
+            first: { $ref: "#/$defs/Details" },
+            second: { $ref: "#/$defs/Details" },
+          },
+          type: "object",
+        },
+        { Details: { anyOf: [{}, details] } }
+      )
+    );
+
+    expect(JSON.stringify(listed)).toContain('"description":"Message ID"');
+    expect(
+      accepts(listed, {
+        data: { first: 1, second: { id: "m1" } },
+        status: 200,
+      })
+    ).toEqual([true, true]);
+  });
+
+  it("keeps the description of a branch that only allows null", () => {
+    for (const empty of [
+      { description: "No result.", enum: [null] },
+      { description: "No result.", type: ["null"] },
+    ]) {
+      const listed = advertisedOutputSchema(
+        output({
+          properties: { result: { anyOf: [{ type: "string" }, empty] } },
+          type: "object",
+        })
+      );
+      expect(listed.properties).toMatchObject({
+        data: {
+          properties: {
+            result: { description: "No result.", type: ["null", "string"] },
+          },
+        },
+      });
+    }
+  });
+});
