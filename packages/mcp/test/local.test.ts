@@ -216,19 +216,21 @@ describe("generated agent profile tools", () => {
       },
     ]);
     const requests: Request[] = [];
+    let upstream = Response.json(avatar);
     const factory = await createLocalServerFactory({
       config: { apiKey: "test", apiUrl: "https://example.com" },
       fetch: (sent) => {
         requests.push(sent);
-        return Promise.resolve(Response.json(avatar));
+        return Promise.resolve(upstream);
       },
       release: catalog,
       version: "0.0.0-test",
     });
-    const { result } = await call(factory, "tools/call", {
+    const params = {
       arguments: body ? { body, path } : { path },
       name,
-    });
+    };
+    const { result } = await call(factory, "tools/call", params);
     expect(requests).toHaveLength(1);
     const [request] = requests;
     expect(request?.method).toBe(method);
@@ -241,12 +243,60 @@ describe("generated agent profile tools", () => {
       data: avatar,
       status: 200,
     });
+    upstream = Response.json({
+      ...avatar,
+      extra: 42,
+      firstName: "Ada",
+      lastName: null,
+    });
+    const full = await call(factory, "tools/call", params);
+    expect(full.result).toEqual(result);
+    expect(full.result).toHaveProperty("content", [
+      { text: JSON.stringify({ data: avatar, status: 200 }), type: "text" },
+    ]);
+
+    upstream = Response.json({ firstName: "Ada", lastName: null });
+    const missing = await call(factory, "tools/call", params);
+    expect(missing.result).toMatchObject({
+      content: [{ text: expect.stringContaining('"stage":"response_schema"') }],
+      isError: true,
+    });
+    expect(missing.result).not.toHaveProperty("structuredContent");
     const [response] = tool.execution.successRepresentations;
     assert(response && "validate" in response);
     for (const data of [{}, { avatarUrl: null }, { avatarUrl: "not a URI" }]) {
       expect(response.validate(data)).toBe(false);
       expect(tool.execution.validateOutput({ data, status: 200 })).toBe(false);
     }
+  });
+
+  it.each([
+    [
+      new Response("{", { headers: { "content-type": "application/json" } }),
+      "response_body",
+    ],
+    [
+      Response.json(avatar, { headers: { "content-type": "text/plain" } }),
+      "response_type",
+    ],
+    [Response.json(avatar, { status: 201 }), "success_status"],
+    [problem(403, { code: "policy_denied" }), "policy_denied"],
+  ] as const)("preserves upstream errors for %s", async (response, reason) => {
+    const factory = await createLocalServerFactory({
+      config: { apiKey: "test", apiUrl: "https://example.com" },
+      fetch: () => Promise.resolve(response),
+      release: await release,
+      version: "0.0.0-test",
+    });
+    const { result } = await call(factory, "tools/call", {
+      arguments: { path },
+      name: "resetAgentProfileAvatar",
+    });
+    expect(result).toMatchObject({
+      content: [{ text: expect.stringContaining(reason) }],
+      isError: true,
+    });
+    expect(result).not.toHaveProperty("structuredContent");
   });
 
   it.each([
@@ -265,6 +315,21 @@ describe("generated agent profile tools", () => {
         status: 200,
       })
     ).toBe(true);
+    const data = { ...avatar, firstName: "Ada", lastName: null };
+    const factory = await createLocalServerFactory({
+      config: { apiKey: "test", apiUrl: "https://example.com" },
+      fetch: () => Promise.resolve(Response.json(data)),
+      release: await release,
+      version: "0.0.0-test",
+    });
+    const { result } = await call(factory, "tools/call", {
+      arguments:
+        name === "getAgentProfile"
+          ? { path }
+          : { body: { firstName: "Ada" }, path },
+      name,
+    });
+    expect(result).toHaveProperty("structuredContent", { data, status: 200 });
   });
 });
 

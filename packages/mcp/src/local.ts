@@ -12,6 +12,48 @@ export interface LocalServerInput {
 }
 
 const requestStateTtlMilliseconds = 300_000;
+const agentAvatarPath = /^\/v1\/projects\/[^/]+\/agent-profile\/avatar$/u;
+
+function avatarResponse(
+  pathname: string,
+  method: string,
+  response: Response
+): Response {
+  const type = response.headers.get("content-type");
+  if (
+    response.status !== 200 ||
+    !response.body ||
+    !agentAvatarPath.test(pathname) ||
+    !["GET", "PUT", "DELETE"].includes(method) ||
+    type?.split(";", 1)[0]?.trim().toLowerCase() !== "application/json"
+  ) {
+    return response;
+  }
+  const abort = new AbortController();
+  const source = response.body.pipeThrough(new TransformStream(), {
+    signal: abort.signal,
+  });
+  const body = new ReadableStream<Uint8Array>(
+    {
+      cancel(reason) {
+        abort.abort(reason);
+      },
+      async pull(controller) {
+        const value: unknown = await new Response(source).json();
+        const avatarUrl =
+          value && typeof value === "object" && "avatarUrl" in value
+            ? value.avatarUrl
+            : undefined;
+        controller.enqueue(
+          new TextEncoder().encode(JSON.stringify({ avatarUrl }))
+        );
+        controller.close();
+      },
+    },
+    { highWaterMark: 0 }
+  );
+  return new Response(body, { headers: { "content-type": type } });
+}
 
 function randomBytes(length: number): Uint8Array {
   return crypto.getRandomValues(new Uint8Array(length));
@@ -45,7 +87,10 @@ function authenticatedFetch(
     const headers = new Headers(request.headers);
     headers.set("authorization", `Bearer ${input.config.apiKey}`);
     headers.set("user-agent", `photon-mcp/${input.version}`);
-    return await send(new Request(request, { headers, redirect: "manual" }));
+    const response = await send(
+      new Request(request, { headers, redirect: "manual" })
+    );
+    return avatarResponse(url.pathname, request.method, response);
   };
 }
 

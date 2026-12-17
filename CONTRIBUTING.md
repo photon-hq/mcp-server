@@ -38,6 +38,14 @@ a patch version bump. Once the pull request's checks pass, the workflow merges
 it and publishes the version with an `mcp-v<version>` release; a failing check
 leaves the pull request open.
 
+During the agent avatar rollout, the refresh defers both catalog files if
+production still lacks the avatar read and both avatar writes still return
+`AgentProfile`. This also defers unrelated daily changes. Refresh resumes
+when production publishes the new contract. Ship the updated client before
+the API drops the name fields: the new tools accept either response and
+return only `avatarUrl`, but the old tools require the names. The new
+`getAgentProfileAvatar` tool needs the API read to be live before use.
+
 Run the built server:
 
 ```sh
