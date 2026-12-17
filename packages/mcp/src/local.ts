@@ -12,6 +12,8 @@ export interface LocalServerInput {
 }
 
 const requestStateTtlMilliseconds = 300_000;
+
+// Remove this projection once both Projects avatar writes stably return AgentProfileAvatar in production.
 const agentAvatarPath = /^\/v1\/projects\/[^/]+\/agent-profile\/avatar$/u;
 
 function avatarResponse(
@@ -52,7 +54,14 @@ function avatarResponse(
     },
     { highWaterMark: 0 }
   );
-  return new Response(body, { headers: { "content-type": type } });
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  return new Response(body, {
+    headers,
+    status: response.status,
+    statusText: response.statusText,
+  });
 }
 
 function randomBytes(length: number): Uint8Array {

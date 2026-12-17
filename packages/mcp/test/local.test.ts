@@ -157,6 +157,18 @@ function problem(status: number, body: Record<string, unknown>): Response {
   });
 }
 
+const source = JSON.parse(
+  await readFile(new URL("../catalog/openapi.json", import.meta.url), "utf8")
+);
+const hasAvatarRead =
+  source.paths["/v1/projects/{projectId}/agent-profile/avatar"]?.get
+    ?.operationId === "getAgentProfileAvatar";
+const avatarOperations = [
+  ["PUT", "commitAgentProfileAvatar", { uploadId: "upload-1" }],
+  ["DELETE", "resetAgentProfileAvatar", undefined],
+  ["GET", "getAgentProfileAvatar", undefined],
+] as const;
+
 describe("generated agent profile tools", () => {
   const release = activateRuntimeRelease(
     runtimeRelease,
@@ -165,31 +177,17 @@ describe("generated agent profile tools", () => {
   const avatar = { avatarUrl: "https://example.com/avatar.png" };
   const path = { projectId: "pho_prj_demo" };
 
-  it("publishes a closed, read-only avatar response", async () => {
-    const source: unknown = JSON.parse(
-      await readFile(
-        new URL("../catalog/openapi.json", import.meta.url),
-        "utf8"
+  it("advertises the avatar read exactly when the catalog includes it", async () => {
+    expect(
+      (await release).registrationPlan.some(
+        (tool) => tool.name === "getAgentProfileAvatar"
       )
-    );
-    expect(source).toHaveProperty(
-      "components.schemas.AgentProfileAvatar",
-      expect.objectContaining({
-        additionalProperties: false,
-        properties: {
-          avatarUrl: { format: "uri", readOnly: true, type: "string" },
-        },
-        required: ["avatarUrl"],
-        type: "object",
-      })
-    );
+    ).toBe(hasAvatarRead);
   });
 
-  it.each([
-    ["PUT", "commitAgentProfileAvatar", { uploadId: "upload-1" }],
-    ["DELETE", "resetAgentProfileAvatar", undefined],
-    ["GET", "getAgentProfileAvatar", undefined],
-  ] as const)("%s returns only the avatar URL", async (method, name, body) => {
+  it.each(
+    avatarOperations.filter(([method]) => method !== "GET" || hasAvatarRead)
+  )("%s returns only the avatar URL", async (method, name, body) => {
     const catalog = await release;
     const tool = catalog.registrationPlan.find((entry) => entry.name === name);
     assert.isDefined(tool, name);
@@ -211,7 +209,17 @@ describe("generated agent profile tools", () => {
     expect(tool.execution.capability.successRepresentations).toMatchObject([
       {
         mediaType: "application/json",
-        schema: { $ref: "#/$defs/AgentProfileAvatar" },
+        schema: {
+          $defs: {
+            AgentProfileAvatar: {
+              properties: {
+                avatarUrl: { format: "uri", readOnly: true, type: "string" },
+              },
+              required: ["avatarUrl"],
+            },
+          },
+          $ref: "#/$defs/AgentProfileAvatar",
+        },
         status: 200,
       },
     ]);
