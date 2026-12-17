@@ -33877,6 +33877,35 @@
         },
         "type": "object"
       },
+      "ImessageAppExtension": {
+        "additionalProperties": false,
+        "description": "The iMessage app extension that renders an app card. Required with app content, and accepted only with it.",
+        "properties": {
+          "appStoreId": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bundleId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "teamId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bundleId",
+          "name",
+          "teamId"
+        ],
+        "type": "object"
+      },
       "ImessageAppMetadata": {
         "additionalProperties": false,
         "properties": {
@@ -35699,6 +35728,25 @@
           "automatic"
         ],
         "type": "object"
+      },
+      "ImessageSendEffect": {
+        "description": "Bubble or full-screen iMessage send effect. Accepted with text, attachment, or group content; for a group, the effect applies to the whole message.",
+        "enum": [
+          "balloons",
+          "celebration",
+          "confetti",
+          "echo",
+          "fireworks",
+          "gentle",
+          "invisibleInk",
+          "lasers",
+          "loud",
+          "love",
+          "shootingStar",
+          "slam",
+          "spotlight"
+        ],
+        "type": "string"
       },
       "ImessageSendEffectMetadata": {
         "additionalProperties": false,
@@ -44398,7 +44446,7 @@
         },
         "properties": {
           "items": {
-            "description": "Unsupported platforms and records with unsupported data are omitted.",
+            "description": "Messages on unsupported platforms and Messages their platform keeps out of lists are omitted. A page holding a stored Message this API cannot read fails with INTERNAL_ERROR.",
             "items": {
               "$ref": "#/components/schemas/PlatformMessage"
             },
@@ -52489,7 +52537,6 @@
           },
           "content": {
             "$ref": "#/components/schemas/ImessageMessageContent",
-            "description": "Inbound stickers are discarded, not delivered as sticker Messages.",
             "x-photon-platforms": {
               "imessage": [
                 {
@@ -52507,6 +52554,19 @@
                 {
                   "contentType": "group",
                   "note": "Multipart content can include text and attachments."
+                },
+                {
+                  "contentType": "sticker",
+                  "note": "A placed sticker carries parentMessageId, and its placement in metadata.imessage.sticker when the device reports one."
+                },
+                {
+                  "contentType": "poll"
+                },
+                {
+                  "contentType": "app"
+                },
+                {
+                  "contentType": "location.request"
                 }
               ]
             }
@@ -58627,15 +58687,27 @@
           },
           {
             "$ref": "#/components/schemas/SendStickerContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "imessage": "PNG or APNG up to 10,000,000 bytes. With parentMessageId, placed on that message."
+            }
           },
           {
             "$ref": "#/components/schemas/SendAppContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "imessage": "An app card rendered by the iMessage app extension named in imessage.app. A card image is a still PNG or JPEG up to 10,000,000 bytes."
+            }
           },
           {
             "$ref": "#/components/schemas/SendLocationRequestContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "imessage": [
+                {
+                  "lineType": "dedicated",
+                  "note": "Asks the person to share their location through Find My. No text.",
+                  "spaceKind": "direct"
+                }
+              ]
+            }
           },
           {
             "$ref": "#/components/schemas/SendReactionContent",
@@ -58655,11 +58727,15 @@
           },
           {
             "$ref": "#/components/schemas/SendPollContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "imessage": "2–12 choices, no question or selectionMode."
+            }
           },
           {
             "$ref": "#/components/schemas/SendPollVoteContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "imessage": "Votes on the poll named by parentMessageId."
+            }
           },
           {
             "$ref": "#/components/schemas/SendTypingContent",
@@ -58851,6 +58927,47 @@
         ],
         "type": "object"
       },
+      "SendImessageOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImessageAppExtension"
+              }
+            ],
+            "x-photon-platforms": {
+              "imessage": [
+                {
+                  "contentType": "app"
+                }
+              ]
+            }
+          },
+          "sendEffect": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImessageSendEffect"
+              }
+            ],
+            "x-photon-platforms": {
+              "imessage": [
+                {
+                  "contentType": "attachment"
+                },
+                {
+                  "contentType": "group",
+                  "note": "Applies to the whole group message."
+                },
+                {
+                  "contentType": "text"
+                }
+              ]
+            }
+          }
+        },
+        "type": "object"
+      },
       "SendLocationRequestContent": {
         "additionalProperties": false,
         "properties": {
@@ -59009,6 +59126,13 @@
               "email": true
             }
           },
+          "imessage": {
+            "$ref": "#/components/schemas/SendImessageOptions",
+            "description": "Options for Spaces whose platform is imessage. A send to any other Space with this field returns INVALID_REQUEST.",
+            "x-photon-platforms": {
+              "imessage": true
+            }
+          },
           "parentMessageId": {
             "description": "An earlier Message in this Space. Required for a reaction or an individual read receipt. Only supported platforms accept a parent for an ordinary reply.",
             "pattern": "^pho_msg_[0-7][0-9a-hjkmnp-tv-z]{25}$",
@@ -59031,6 +59155,14 @@
                 {
                   "contentType": "reaction",
                   "note": "Required. Choose an undeleted text, attachment, multipart or voice Message sent or received in this Space."
+                },
+                {
+                  "contentType": "poll.vote",
+                  "note": "Required. Choose a poll sent or received in this Space."
+                },
+                {
+                  "contentType": "sticker",
+                  "note": "Places the sticker on the message. Choose an undeleted text, attachment, multipart or voice Message sent or received in this Space."
                 }
               ],
               "telegram": [
@@ -75307,7 +75439,9 @@
           },
           {
             "$ref": "#/components/schemas/UpdatePollContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "imessage": "Adds choices. Existing choices keep their IDs, order and text."
+            }
           },
           {
             "$ref": "#/components/schemas/SendPollVoteContent",
@@ -196463,7 +196597,7 @@
                 }
               }
             },
-            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context; INTERNAL_ERROR: Internal Server Error\n\nINTERNAL_ERROR: Internal Server Error",
             "headers": {
               "Deprecation": {
                 "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
@@ -198542,7 +198676,7 @@
                 }
               }
             },
-            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context; INTERNAL_ERROR: Internal Server Error\n\nINTERNAL_ERROR: Internal Server Error",
             "headers": {
               "Deprecation": {
                 "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
@@ -198780,6 +198914,18 @@
             {
               "note": "Withdraw the Tapback. The 2-minute unsend limit doesn't apply.",
               "targetContentType": "reaction"
+            },
+            {
+              "note": "Unsend within 2 minutes of sending.",
+              "targetContentType": "poll"
+            },
+            {
+              "note": "Withdraw the vote. The 2-minute unsend limit doesn't apply.",
+              "targetContentType": "poll.vote"
+            },
+            {
+              "note": "Unsend within 2 minutes of sending. A sticker placed on a message can't be deleted.",
+              "targetContentType": "sticker"
             }
           ],
           "telegram": [
@@ -199214,7 +199360,7 @@
                 }
               }
             },
-            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context; INTERNAL_ERROR: Internal Server Error\n\nINTERNAL_ERROR: Internal Server Error",
             "headers": {
               "Deprecation": {
                 "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
@@ -199875,7 +200021,7 @@
                 }
               }
             },
-            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context; INTERNAL_ERROR: Internal Server Error\n\nINTERNAL_ERROR: Internal Server Error",
             "headers": {
               "Deprecation": {
                 "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
@@ -200097,6 +200243,10 @@
             {
               "note": "Up to 5 edits within 15 minutes of sending. Excludes text split into multiple sends.",
               "targetContentType": "text"
+            },
+            {
+              "note": "Polls sent or received in this Space.",
+              "targetContentType": "poll"
             }
           ],
           "telegram": [
@@ -200513,7 +200663,7 @@
                 }
               }
             },
-            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context\n\nINTERNAL_ERROR: Internal Server Error",
+            "description": "INVALID_AUTH_CONTEXT: Invalid Authentication Context; INTERNAL_ERROR: Internal Server Error\n\nINTERNAL_ERROR: Internal Server Error",
             "headers": {
               "Deprecation": {
                 "description": "RFC 9745 structured-field Date at which the operation was or will be deprecated: `@` followed by Unix seconds, for example `@1767225599`.",
@@ -200736,7 +200886,9 @@
           "openWorld": true,
           "readOnly": false
         },
-        "x-photon-platforms": {}
+        "x-photon-platforms": {
+          "imessage": true
+        }
       }
     },
     "/v1/projects/{projectId}/platforms": {
@@ -251990,7 +252142,9 @@
           "openWorld": true,
           "readOnly": true
         },
-        "x-photon-platforms": {}
+        "x-photon-platforms": {
+          "imessage": true
+        }
       }
     },
     "/v1/projects/{projectId}/spaces/{spaceId}/participants": {
@@ -258008,7 +258162,9 @@
           "openWorld": true,
           "readOnly": true
         },
-        "x-photon-platforms": {}
+        "x-photon-platforms": {
+          "imessage": true
+        }
       }
     },
     "/v1/projects/{projectId}/users/{userId}/notification-status": {
@@ -258621,7 +258777,9 @@
           "openWorld": true,
           "readOnly": true
         },
-        "x-photon-platforms": {}
+        "x-photon-platforms": {
+          "imessage": true
+        }
       }
     },
     "/v1/projects/{projectId}/webhooks/api-versions": {
