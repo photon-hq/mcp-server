@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,7 +14,11 @@ import {
 import { compileRelease } from "@photon-ai/mcp-core/compiler/compile";
 import { writeRuntimeModule } from "@photon-ai/mcp-core/compiler/release-artifacts/index";
 import { activateRuntimeRelease } from "@photon-ai/mcp-core/runtime/runtime-release";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import pin from "../catalog/api-version.json" with { type: "json" };
+import runtimeRelease, {
+  runtimeReleaseChecksum,
+} from "../src/generated/runtime-release.js";
 import { createLocalServerFactory } from "../src/local.js";
 
 const project = {
@@ -152,6 +156,117 @@ function problem(status: number, body: Record<string, unknown>): Response {
     status,
   });
 }
+
+describe("generated agent profile tools", () => {
+  const release = activateRuntimeRelease(
+    runtimeRelease,
+    runtimeReleaseChecksum
+  );
+  const avatar = { avatarUrl: "https://example.com/avatar.png" };
+  const path = { projectId: "pho_prj_demo" };
+
+  it("publishes a closed, read-only avatar response", async () => {
+    const source: unknown = JSON.parse(
+      await readFile(
+        new URL("../catalog/openapi.json", import.meta.url),
+        "utf8"
+      )
+    );
+    expect(source).toHaveProperty(
+      "components.schemas.AgentProfileAvatar",
+      expect.objectContaining({
+        additionalProperties: false,
+        properties: {
+          avatarUrl: { format: "uri", readOnly: true, type: "string" },
+        },
+        required: ["avatarUrl"],
+        type: "object",
+      })
+    );
+  });
+
+  it.each([
+    ["PUT", "commitAgentProfileAvatar", { uploadId: "upload-1" }],
+    ["DELETE", "resetAgentProfileAvatar", undefined],
+    ["GET", "getAgentProfileAvatar", undefined],
+  ] as const)("%s returns only the avatar URL", async (method, name, body) => {
+    const catalog = await release;
+    const tool = catalog.registrationPlan.find((entry) => entry.name === name);
+    assert.isDefined(tool, name);
+    const output = tool.options.outputSchema["~standard"].jsonSchema.output({
+      target: "draft-2020-12",
+    });
+    expect(output).toEqual({
+      properties: {
+        data: {
+          properties: { avatarUrl: { format: "uri", type: "string" } },
+          required: ["avatarUrl"],
+          type: "object",
+        },
+        status: { const: 200 },
+      },
+      required: ["status", "data"],
+      type: "object",
+    });
+    expect(tool.execution.capability.successRepresentations).toMatchObject([
+      {
+        mediaType: "application/json",
+        schema: { $ref: "#/$defs/AgentProfileAvatar" },
+        status: 200,
+      },
+    ]);
+    const requests: Request[] = [];
+    const factory = await createLocalServerFactory({
+      config: { apiKey: "test", apiUrl: "https://example.com" },
+      fetch: (sent) => {
+        requests.push(sent);
+        return Promise.resolve(Response.json(avatar));
+      },
+      release: catalog,
+      version: "0.0.0-test",
+    });
+    const { result } = await call(factory, "tools/call", {
+      arguments: body ? { body, path } : { path },
+      name,
+    });
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    expect(request?.method).toBe(method);
+    expect(request?.headers.get("photon-version")).toBe(pin.version);
+    expect(request?.url).toBe(
+      "https://example.com/v1/projects/pho_prj_demo/agent-profile/avatar"
+    );
+    expect(await request?.text()).toBe(body ? JSON.stringify(body) : "");
+    expect(result).toHaveProperty("structuredContent", {
+      data: avatar,
+      status: 200,
+    });
+    const [response] = tool.execution.successRepresentations;
+    assert(response && "validate" in response);
+    for (const data of [{}, { avatarUrl: null }, { avatarUrl: "not a URI" }]) {
+      expect(response.validate(data)).toBe(false);
+      expect(tool.execution.validateOutput({ data, status: 200 })).toBe(false);
+    }
+  });
+
+  it.each([
+    "getAgentProfile",
+    "updateAgentProfile",
+  ])("%s still requires the full profile", async (name) => {
+    const tool = (await release).registrationPlan.find(
+      (entry) => entry.name === name
+    );
+    assert.isDefined(tool, name);
+    const { validateOutput } = tool.execution;
+    expect(validateOutput({ data: avatar, status: 200 })).toBe(false);
+    expect(
+      validateOutput({
+        data: { ...avatar, firstName: "Ada", lastName: null },
+        status: 200,
+      })
+    ).toBe(true);
+  });
+});
 
 describe("createLocalServerFactory", () => {
   it("reports the release pin separately from the server version", async () => {
