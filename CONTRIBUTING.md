@@ -38,6 +38,14 @@ a patch version bump. Once the pull request's checks pass, the workflow merges
 it and publishes the version with an `mcp-v<version>` release; a failing check
 leaves the pull request open.
 
+During the agent avatar rollout, the catalog and OAuth scopes still refresh
+from production every day. The build changes only the two legacy avatar
+write responses in memory. The client returns only `avatarUrl` from either
+response shape. `getAgentProfileAvatar` arrives with the normal catalog
+refresh after production advertises it. Remove the build override and the
+response projection once both writes reliably return `AgentProfileAvatar`
+in production.
+
 Run the built server:
 
 ```sh
