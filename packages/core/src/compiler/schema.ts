@@ -1,3 +1,7 @@
+import {
+  idempotencyKeyResultDescription,
+  idempotencyKeyResultField,
+} from "../idempotency.js";
 import type {
   Capability,
   ReleaseDocuments,
@@ -13,6 +17,7 @@ import { parseBehaviorExtension } from "./extension.js";
 import { joinDefinitions } from "./output-schema.js";
 import {
   idempotencyContract,
+  idempotencyHeaderName,
   parameterArray,
   parameterInput,
 } from "./parameters.js";
@@ -671,6 +676,30 @@ function operationTags(
   return tags.length > 0 ? tags : undefined;
 }
 
+// A keyed operation's success cases with the result field that reports the
+// idempotency key the call sent.
+function withIdempotencyKeyField(
+  schema: JsonObject,
+  field: unknown
+): JsonObject {
+  if (!Array.isArray(schema.anyOf)) {
+    fail("invalid_output_schema");
+  }
+  return {
+    ...schema,
+    anyOf: schema.anyOf.map((value) => {
+      const outcome = object(value, "invalid_output_schema");
+      return {
+        ...outcome,
+        properties: {
+          ...object(outcome.properties, "invalid_output_schema"),
+          [idempotencyKeyResultField]: field,
+        },
+      };
+    }),
+  };
+}
+
 export function compileCapability(
   pathOperation: PathOperation,
   components: unknown,
@@ -686,8 +715,9 @@ export function compileCapability(
   const method = supportedMethod(pathOperation.method);
   const id = operationId(operation);
   const body = requestBodySchema(operation, components);
-  const success = outputSchema(operation, components);
   const idempotency = idempotencyContract(pathOperation, components);
+  const success = outputSchema(operation, components);
+  const header = idempotencyHeaderName(pathOperation);
   const parameters = parameterInput(
     pathOperation,
     id,
@@ -720,7 +750,13 @@ export function compileCapability(
           operationGetter: asyncOperation.operationGetter,
           operationPollLimit: asyncOperation.operationPollLimit,
         }),
-    outputSchema: success.advertisedOutputSchema,
+    outputSchema:
+      idempotency.idempotency === "header" && header !== undefined
+        ? withIdempotencyKeyField(success.advertisedOutputSchema, {
+            description: idempotencyKeyResultDescription(header),
+            type: "string",
+          })
+        : success.advertisedOutputSchema,
     pathTemplate: pathOperation.pathTemplate,
     ...(body === undefined ? {} : { requestMediaType: body.mediaType }),
     requiredPermissions: operationPermissions(operation),
