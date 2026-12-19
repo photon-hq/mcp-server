@@ -15,6 +15,7 @@ type ExecutionPlan =
 const unsafeProblem =
   /(?:api[ _-]?key|authorization|bearer|client[ _-]?secret|credential|password|private[ _-]?key|signed|token|pin|pho_[a-z]+_)/iu;
 const safeProblemIdentifier = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
+const apiDate = /^\d{4}-\d{2}-\d{2}$/u;
 const safeProblemUrn = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
 const privateHostnamePattern = /(?:^|[.-])(?:internal|private)(?:[.-]|$)/u;
 const embeddedProblemUrl = /https?:\/\/[^\s<>"']+/giu;
@@ -68,23 +69,39 @@ export function failureResult(error: unknown): CallToolResult {
   );
 }
 
+// Whether the tool's listed output schema names the key field, at the top or
+// in one of its cases. A release compiled before the field existed doesn't.
+function declaresIdempotencyKey(
+  schema: Readonly<Record<string, unknown>>
+): boolean {
+  const cases = [schema.anyOf, schema.oneOf].flatMap((value) =>
+    Array.isArray(value) ? value : []
+  );
+  return [schema, ...cases].some((outcome) =>
+    Object.hasOwn(object(object(outcome).properties), idempotencyKeyResultField)
+  );
+}
+
 /**
  * @internal A keyed call's result with the key it sent, so that an agent can
  * retry with it: beside a success's status and data, or in an error's details.
- * A finished result keeps to the tool's output schema: a release compiled
- * before the field existed doesn't declare it, so its results go without it.
+ * A finished result carries it only where the tool's output schema declares
+ * it, so a release compiled before the field existed keeps its results.
  */
 export function withIdempotencyKey(
   result: Result,
   key: string,
-  execution: Pick<ExecutionPlan, "validateOutput">
+  execution: Pick<ExecutionPlan, "capability" | "validateOutput">
 ): Result {
   const details = object(result.structuredContent);
   const reported = { ...details, [idempotencyKeyResultField]: key };
   if (result.isError !== true) {
     const pending =
       "resultType" in result && result.resultType === "input_required";
-    if (!(pending || execution.validateOutput(reported))) {
+    const declared =
+      declaresIdempotencyKey(execution.capability.outputSchema) &&
+      execution.validateOutput(reported);
+    if (!(pending || declared)) {
       return result;
     }
     return {
@@ -415,7 +432,10 @@ async function mapSuccessResponse(
   }
 }
 
-async function mapProblemResponse(response: Response): Promise<CallToolResult> {
+async function mapProblemResponse(
+  response: Response,
+  execution: ExecutionPlan
+): Promise<CallToolResult> {
   try {
     const problem = object(await response.json());
     const code = safeProblemId(problem.code, 96);
@@ -423,10 +443,24 @@ async function mapProblemResponse(response: Response): Promise<CallToolResult> {
     const requestId = safeProblemId(problem.requestId, 128);
     const title = safeProblemText(problem.title, 160);
     const type = safeProblemType(problem.type);
+    const versionError =
+      (response.status === 400 && code === "INVALID_API_VERSION") ||
+      (response.status === 410 && code === "RETIRED_API_VERSION");
     // The HTTP status, not the body's claim, so an agent always learns it.
     return errorContent("The upstream service rejected the request.", {
       code: code ?? "upstream_problem",
       status: response.status,
+      ...(versionError
+        ? {
+            detail: safeProblemText(problem.detail, 512),
+            sentPhotonVersion: execution.pinnedHeaders["photon-version"],
+            supportedVersions: Array.isArray(problem.supportedVersions)
+              ? problem.supportedVersions.filter(
+                  (value) => typeof value === "string" && apiDate.test(value)
+                )
+              : undefined,
+          }
+        : {}),
       ...(title === undefined ? {} : { title }),
       ...(type === undefined ? {} : { type }),
       ...(requestId === undefined ? {} : { requestId }),
@@ -461,7 +495,7 @@ export async function mapResponse(
     const contentType = response.headers.get("content-type");
     return contentType !== null &&
       normalizeResponseMediaType(contentType) === "application/problem+json"
-      ? await mapProblemResponse(response)
+      ? await mapProblemResponse(response, execution)
       : upstreamContractViolation(
           response.status,
           contentType,

@@ -1,4 +1,5 @@
 import { parseMcpExtension } from "@photon-ai/mcp-core/compiler/extension";
+import { operationPermissions } from "@photon-ai/mcp-core/compiler/schema";
 
 const methods = ["delete", "get", "head", "patch", "post", "put"] as const;
 
@@ -35,13 +36,10 @@ function grantable(
   operation: Readonly<Record<string, unknown>>,
   scopes: ReadonlySet<string>
 ): boolean {
-  const permissions = operation["x-required-permissions"];
+  const permissions = operationPermissions(operation);
   return (
-    Array.isArray(permissions) &&
     permissions.length > 0 &&
-    permissions.every(
-      (permission) => typeof permission === "string" && scopes.has(permission)
-    )
+    permissions.every((permission) => scopes.has(permission))
   );
 }
 

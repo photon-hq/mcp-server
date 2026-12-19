@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseStoredPinnedHeaders } from "./pinned-headers.js";
-import { assertClosedSchema } from "./schema.js";
+import { assertClosedSchema, assertListedOutputSchema } from "./schema.js";
 import { compareUtf8 } from "./utf8.js";
 
 const concreteJsonMediaType = /^application\/[!#$%&'*+.^_`|~0-9a-z-]+\+json$/u;
@@ -133,12 +133,22 @@ const capabilitySchema = z
     }
   })
   .superRefine((capability, context) => {
+    try {
+      assertListedOutputSchema(capability.outputSchema);
+    } catch {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "output schema must be a valid schema",
+        path: ["outputSchema"],
+      });
+    }
+  })
+  .superRefine((capability, context) => {
     const schemas: Array<{
       readonly path: (string | number)[];
       readonly value: unknown;
     }> = [
       { path: ["inputSchema"], value: capability.inputSchema },
-      { path: ["outputSchema"], value: capability.outputSchema },
       ...capability.successRepresentations.flatMap((representation, index) =>
         "schema" in representation
           ? [
@@ -455,10 +465,11 @@ function assertRawCapabilitySchemas(source: unknown): void {
   if (capability === undefined) {
     return;
   }
-  for (const schemaName of ["inputSchema", "outputSchema"] as const) {
-    if (Object.hasOwn(capability, schemaName)) {
-      assertClosedSchema(capability[schemaName]);
-    }
+  if (Object.hasOwn(capability, "inputSchema")) {
+    assertClosedSchema(capability.inputSchema);
+  }
+  if (Object.hasOwn(capability, "outputSchema")) {
+    assertListedOutputSchema(capability.outputSchema);
   }
   for (const representationSource of rawArray(
     capability.successRepresentations

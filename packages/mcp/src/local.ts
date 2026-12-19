@@ -70,7 +70,11 @@ export async function createLocalServerFactory(
       stateCodec,
       upstreamUrl: input.config.apiUrl,
     },
-    serverInfo: { name: "photon-mcp", version: input.version },
+    serverInfo: {
+      description: `Photon-Version: ${input.release.pinnedHeaders["photon-version"]}`,
+      name: "photon-mcp",
+      version: input.version,
+    },
     verifyRequestState: stateCodec.verify,
   });
 }

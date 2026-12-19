@@ -18,13 +18,17 @@ reviewable bundle to `packages/mcp/.release/production/`, including
 `tools.txt` and the operations it excluded. The same catalog always produces
 the same release.
 
-The catalog refresh and release build both read the Photon API version from
-`packages/mcp/catalog/api-version.json`. Change the version there, then
-refresh the catalog so it accepts the release's new `Photon-Version` pin.
+The release build checks `packages/mcp/catalog/api-version.json` against
+the public API versions catalog in OpenAPI's `x-photon-versions` and the
+schema's `info.version`. Use `latest`, or the newest `preview` if there is
+no `latest`. CI and release also run `refresh-catalog --check-version` against
+the live catalog without writing files, so a stale snapshot cannot hide an
+old pin. When the date changes, update the pin and refresh the catalog together.
 
 Update the catalog from `https://api.photon.codes`:
 
 ```sh
+pnpm --filter @photon-ai/mcp-core build
 pnpm --filter @photon-ai/mcp refresh-catalog
 pnpm build
 ```

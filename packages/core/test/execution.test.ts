@@ -2330,6 +2330,24 @@ describe("caller-supplied idempotency key", () => {
     });
   });
 
+  it("leaves the key out of a success whose open output schema doesn't declare it", async () => {
+    const { additionalProperties: _closed, ...open } =
+      policyWriteCapability.outputSchema;
+    const { dependency } = policyDependencies();
+    const result = await executeCapability(
+      keyedRequest("retry-key-1", {
+        ...policyWriteCapability,
+        outputSchema: open,
+      }),
+      dependency
+    );
+
+    expect(result.structuredContent).toEqual({
+      data: { ok: true },
+      status: 200,
+    });
+  });
+
   it("rejects an empty key even when the producer's schema allows one", async () => {
     const { dependency, requests } = policyDependencies();
     const result = await executeCapability(
