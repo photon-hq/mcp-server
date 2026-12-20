@@ -58822,7 +58822,7 @@
       },
       "SendAttachmentCaption": {
         "additionalProperties": false,
-        "description": "Text shown with the attachment. Accepted on: telegram.",
+        "description": "Text shown with the attachment. Accepted on: whatsapp, telegram.",
         "properties": {
           "format": {
             "minLength": 1,
@@ -58851,7 +58851,8 @@
               "caption": {
                 "$ref": "#/components/schemas/SendAttachmentCaption",
                 "x-photon-platforms": {
-                  "telegram": true
+                  "telegram": true,
+                  "whatsapp": true
                 }
               }
             },
@@ -58942,7 +58943,13 @@
               "email": "Use an uploaded attachment. For a body plus files use group. The serialized content JSON, including attachment references, can be up to 32 KiB (32,768 bytes) in UTF-8, or 32,767 bytes with an xml body. The entire MIME-encoded email, including attachments, can be up to 10 MiB.",
               "imessage": "Up to 100,000,000 bytes.",
               "sms": "Eligible files via MMS.",
-              "telegram": "Optional caption and file presentation."
+              "telegram": "Optional caption and file presentation.",
+              "whatsapp": [
+                {
+                  "note": "One file, with an optional caption of up to 1,024 characters. image/jpeg and image/png are sent as images (up to 5 MiB); video/mp4 and video/3gpp as video (up to 16 MiB); audio/aac, audio/amr, audio/mp4, audio/mpeg and audio/ogg as audio files (up to 16 MiB), which take no caption; any other type as a document (up to 100 MiB). The 1,024-character limit applies to the caption as written, and again to the text WhatsApp receives after Markdown is converted to WhatsApp formatting, so a Markdown caption near the limit is refused when conversion adds characters. A JPEG or PNG image over 5 MiB is refused, not sent as a document.",
+                  "spaceKind": "direct"
+                }
+              ]
             }
           },
           {
@@ -58950,7 +58957,13 @@
             "x-photon-platforms": {
               "imessage": "AAC in M4A up to 100,000,000 bytes. A voice Message can't be sent as a reply, but you can reply or react to one.",
               "sms": "Converted to an MMS attachment.",
-              "telegram": "Voice note without a caption on send."
+              "telegram": "Voice note without a caption on send.",
+              "whatsapp": [
+                {
+                  "note": "A push-to-talk voice note: audio/ogg encoded with Opus, up to 16 MiB, sent unchanged. No caption.",
+                  "spaceKind": "direct"
+                }
+              ]
             }
           },
           {
@@ -75926,7 +75939,9 @@
         "properties": {
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           }
         },
         "type": "object"
@@ -75965,11 +75980,15 @@
           },
           {
             "$ref": "#/components/schemas/UpdateAttachmentContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           },
           {
             "$ref": "#/components/schemas/UpdateVoiceContent",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           },
           {
             "$ref": "#/components/schemas/SendAppContent",
@@ -78189,7 +78208,9 @@
         "properties": {
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
-            "x-photon-platforms": {}
+            "x-photon-platforms": {
+              "telegram": true
+            }
           }
         },
         "type": "object"
