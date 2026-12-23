@@ -53308,10 +53308,6 @@
                 },
                 {
                   "contentType": "group"
-                },
-                {
-                  "contentType": "message.update",
-                  "note": "Inbound edit linked to the original Message."
                 }
               ]
             }
@@ -76336,7 +76332,11 @@
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "attachment"
+                }
+              ]
             }
           }
         },
@@ -76371,19 +76371,31 @@
                   "targetContentType": "text"
                 }
               ],
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "text"
+                }
+              ]
             }
           },
           {
             "$ref": "#/components/schemas/UpdateAttachmentContent",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "attachment"
+                }
+              ]
             }
           },
           {
             "$ref": "#/components/schemas/UpdateVoiceContent",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "voice"
+                }
+              ]
             }
           },
           {
@@ -78605,7 +78617,11 @@
           "caption": {
             "$ref": "#/components/schemas/UpdateCaption",
             "x-photon-platforms": {
-              "telegram": true
+              "telegram": [
+                {
+                  "targetContentType": "voice"
+                }
+              ]
             }
           }
         },
