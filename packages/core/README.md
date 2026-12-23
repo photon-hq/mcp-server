@@ -12,7 +12,8 @@ server at `https://mcp.photon.codes/mcp`.
   checksum.
 - `runtime/server`: builds the protocol server that serves the release's tools,
   plus any host tools (`runtime/tools`), from one tool table, and executes
-  them: argument and response validation, retries with idempotency keys, and
+  them: argument and response validation, idempotency keys (the caller's, or
+  a generated one) reused on every retry and returned in the result, and
   polling of asynchronous operations with encrypted continuations. Hosts
   observe every call through `runtime/telemetry`'s events, one per call.
 

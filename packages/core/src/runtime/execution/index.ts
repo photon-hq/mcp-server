@@ -4,11 +4,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { Capability } from "../../release.js";
 import type { CallArguments } from "../call-parameters.js";
-import {
-  type InvocationDependencies,
-  InvocationError,
-  object,
-} from "../invoke.js";
+import { type InvocationDependencies, object } from "../invoke.js";
 import type { ExecutionPrincipal } from "../principal.js";
 import type { ActivatedRuntimeRelease } from "../runtime-release.js";
 import type {
@@ -17,11 +13,7 @@ import type {
   ToolObserver,
   ToolResult,
 } from "../telemetry.js";
-import {
-  errorResult,
-  type Result,
-  upstreamContractViolation,
-} from "./response.js";
+import { failureResult, type Result } from "./response.js";
 import { emit, traced } from "./sinks.js";
 import {
   canonical,
@@ -127,25 +119,7 @@ async function executeCapabilityInner(
     if (request.signal.aborted) {
       throw request.signal.reason ?? new DOMException("Aborted", "AbortError");
     }
-    if (error instanceof InvocationError) {
-      if (error.code === "upstream_redirect_rejected" && error.upstream) {
-        return {
-          outcome: upstreamContractViolation(
-            error.upstream.status,
-            error.upstream.contentType,
-            "redirect"
-          ),
-        };
-      }
-      return {
-        outcome: errorResult(
-          error.code === "invalid_path_parameter"
-            ? error.code
-            : "upstream_contract_violation"
-        ),
-      };
-    }
-    return { outcome: errorResult("internal_tool_error") };
+    return { outcome: failureResult(error) };
   }
 }
 
