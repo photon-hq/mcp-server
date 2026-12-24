@@ -1,6 +1,6 @@
 {
   "name": "@photon-ai/mcp",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "description": "Run Photon's MCP tools locally over stdio with your own Photon API key.",
   "keywords": [
     "mcp",
