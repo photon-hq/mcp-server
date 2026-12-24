@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,7 +14,11 @@ import {
 import { compileRelease } from "@photon-ai/mcp-core/compiler/compile";
 import { writeRuntimeModule } from "@photon-ai/mcp-core/compiler/release-artifacts/index";
 import { activateRuntimeRelease } from "@photon-ai/mcp-core/runtime/runtime-release";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
+import pin from "../catalog/api-version.json" with { type: "json" };
+import runtimeRelease, {
+  runtimeReleaseChecksum,
+} from "../src/generated/runtime-release.js";
 import { createLocalServerFactory } from "../src/local.js";
 
 const project = {
@@ -152,6 +156,190 @@ function problem(status: number, body: Record<string, unknown>): Response {
     status,
   });
 }
+
+const source = JSON.parse(
+  await readFile(new URL("../catalog/openapi.json", import.meta.url), "utf8")
+);
+const hasAvatarRead =
+  source.paths["/v1/projects/{projectId}/agent-profile/avatar"]?.get
+    ?.operationId === "getAgentProfileAvatar";
+const avatarOperations = [
+  ["PUT", "commitAgentProfileAvatar", { uploadId: "upload-1" }],
+  ["DELETE", "resetAgentProfileAvatar", undefined],
+  ["GET", "getAgentProfileAvatar", undefined],
+] as const;
+
+describe("generated agent profile tools", () => {
+  const release = activateRuntimeRelease(
+    runtimeRelease,
+    runtimeReleaseChecksum
+  );
+  const avatar = { avatarUrl: "https://example.com/avatar.png" };
+  const path = { projectId: "pho_prj_demo" };
+
+  it("advertises the avatar read exactly when the catalog includes it", async () => {
+    expect(
+      (await release).registrationPlan.some(
+        (tool) => tool.name === "getAgentProfileAvatar"
+      )
+    ).toBe(hasAvatarRead);
+  });
+
+  it.each(
+    avatarOperations.filter(([method]) => method !== "GET" || hasAvatarRead)
+  )("%s returns only the avatar URL", async (method, name, body) => {
+    const catalog = await release;
+    const tool = catalog.registrationPlan.find((entry) => entry.name === name);
+    assert.isDefined(tool, name);
+    const output = tool.options.outputSchema["~standard"].jsonSchema.output({
+      target: "draft-2020-12",
+    });
+    expect(output).toEqual({
+      properties: {
+        data: {
+          properties: { avatarUrl: { format: "uri", type: "string" } },
+          required: ["avatarUrl"],
+          type: "object",
+        },
+        status: { const: 200 },
+      },
+      required: ["status", "data"],
+      type: "object",
+    });
+    expect(tool.execution.capability.successRepresentations).toMatchObject([
+      {
+        mediaType: "application/json",
+        schema: {
+          $defs: {
+            AgentProfileAvatar: {
+              properties: {
+                avatarUrl: { format: "uri", readOnly: true, type: "string" },
+              },
+              required: ["avatarUrl"],
+            },
+          },
+          $ref: "#/$defs/AgentProfileAvatar",
+        },
+        status: 200,
+      },
+    ]);
+    const requests: Request[] = [];
+    let upstream = Response.json(avatar);
+    const factory = await createLocalServerFactory({
+      config: { apiKey: "test", apiUrl: "https://example.com" },
+      fetch: (sent) => {
+        requests.push(sent);
+        return Promise.resolve(upstream);
+      },
+      release: catalog,
+      version: "0.0.0-test",
+    });
+    const params = {
+      arguments: body ? { body, path } : { path },
+      name,
+    };
+    const { result } = await call(factory, "tools/call", params);
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    expect(request?.method).toBe(method);
+    expect(request?.headers.get("photon-version")).toBe(pin.version);
+    expect(request?.url).toBe(
+      "https://example.com/v1/projects/pho_prj_demo/agent-profile/avatar"
+    );
+    expect(await request?.text()).toBe(body ? JSON.stringify(body) : "");
+    expect(result).toHaveProperty("structuredContent", {
+      data: avatar,
+      status: 200,
+    });
+    upstream = Response.json({
+      ...avatar,
+      extra: 42,
+      firstName: "Ada",
+      lastName: null,
+    });
+    const full = await call(factory, "tools/call", params);
+    expect(full.result).toEqual(result);
+    expect(full.result).toHaveProperty("content", [
+      { text: JSON.stringify({ data: avatar, status: 200 }), type: "text" },
+    ]);
+
+    upstream = Response.json({ firstName: "Ada", lastName: null });
+    const missing = await call(factory, "tools/call", params);
+    expect(missing.result).toMatchObject({
+      content: [{ text: expect.stringContaining('"stage":"response_schema"') }],
+      isError: true,
+    });
+    expect(missing.result).not.toHaveProperty("structuredContent");
+    const [response] = tool.execution.successRepresentations;
+    assert(response && "validate" in response);
+    for (const data of [{}, { avatarUrl: null }, { avatarUrl: "not a URI" }]) {
+      expect(response.validate(data)).toBe(false);
+      expect(tool.execution.validateOutput({ data, status: 200 })).toBe(false);
+    }
+  });
+
+  it.each([
+    [
+      new Response("{", { headers: { "content-type": "application/json" } }),
+      "response_body",
+    ],
+    [
+      Response.json(avatar, { headers: { "content-type": "text/plain" } }),
+      "response_type",
+    ],
+    [Response.json(avatar, { status: 201 }), "success_status"],
+    [problem(403, { code: "policy_denied" }), "policy_denied"],
+  ] as const)("preserves upstream errors for %s", async (response, reason) => {
+    const factory = await createLocalServerFactory({
+      config: { apiKey: "test", apiUrl: "https://example.com" },
+      fetch: () => Promise.resolve(response),
+      release: await release,
+      version: "0.0.0-test",
+    });
+    const { result } = await call(factory, "tools/call", {
+      arguments: { path },
+      name: "resetAgentProfileAvatar",
+    });
+    expect(result).toMatchObject({
+      content: [{ text: expect.stringContaining(reason) }],
+      isError: true,
+    });
+    expect(result).not.toHaveProperty("structuredContent");
+  });
+
+  it.each([
+    "getAgentProfile",
+    "updateAgentProfile",
+  ])("%s still requires the full profile", async (name) => {
+    const tool = (await release).registrationPlan.find(
+      (entry) => entry.name === name
+    );
+    assert.isDefined(tool, name);
+    const { validateOutput } = tool.execution;
+    expect(validateOutput({ data: avatar, status: 200 })).toBe(false);
+    expect(
+      validateOutput({
+        data: { ...avatar, firstName: "Ada", lastName: null },
+        status: 200,
+      })
+    ).toBe(true);
+    const data = { ...avatar, firstName: "Ada", lastName: null };
+    const factory = await createLocalServerFactory({
+      config: { apiKey: "test", apiUrl: "https://example.com" },
+      fetch: () => Promise.resolve(Response.json(data)),
+      release: await release,
+      version: "0.0.0-test",
+    });
+    const { result } = await call(factory, "tools/call", {
+      arguments:
+        name === "getAgentProfile"
+          ? { path }
+          : { body: { firstName: "Ada" }, path },
+      name,
+    });
+    expect(result).toHaveProperty("structuredContent", { data, status: 200 });
+  });
+});
 
 describe("createLocalServerFactory", () => {
   it("reports the release pin separately from the server version", async () => {
