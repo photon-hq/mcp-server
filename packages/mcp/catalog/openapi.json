@@ -59263,12 +59263,6 @@
             }
           },
           {
-            "$ref": "#/components/schemas/SendMessageReadContent",
-            "x-photon-platforms": {
-              "whatsapp": "Send a read receipt for one incoming Message in a direct Space. Requires parentMessageId."
-            }
-          },
-          {
             "$ref": "#/components/schemas/SendMessageDeleteContent",
             "x-photon-platforms": {}
           },
@@ -59368,10 +59362,6 @@
           },
           {
             "$ref": "#/components/schemas/SendReactionContent",
-            "x-photon-platforms": {}
-          },
-          {
-            "$ref": "#/components/schemas/SendMessageReadContent",
             "x-photon-platforms": {}
           },
           {
@@ -59674,19 +59664,6 @@
           }
         ]
       },
-      "SendMessageReadContent": {
-        "additionalProperties": false,
-        "properties": {
-          "type": {
-            "const": "message.read",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "type": "object"
-      },
       "SendMessageRequest": {
         "additionalProperties": false,
         "properties": {
@@ -59752,12 +59729,6 @@
                 },
                 {
                   "contentType": "group"
-                }
-              ],
-              "whatsapp": [
-                {
-                  "contentType": "message.read",
-                  "note": "Required. Target an incoming Message received by this agent in this Space."
                 }
               ],
               "whatsapp_business": "Choose a received Message in this Space. For a Message you sent, wait until it is delivered; dispatched alone doesn't guarantee you can reply."
@@ -261474,6 +261445,18 @@
             },
             {
               "lineType": "dedicated",
+              "spaceKind": "direct"
+            }
+          ],
+          "whatsapp": [
+            {
+              "lineType": "shared",
+              "note": "Only the conversation with the person assigned to this line. Sends one read receipt for the newest Message the line received and the unread ones before it, up to 100.",
+              "spaceKind": "direct"
+            },
+            {
+              "lineType": "dedicated",
+              "note": "Sends one read receipt for the newest Message the line received and the unread ones before it, up to 100.",
               "spaceKind": "direct"
             }
           ]
