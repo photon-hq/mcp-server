@@ -61592,6 +61592,9 @@
           "id": {
             "type": "string"
           },
+          "imessageHealth": {
+            "$ref": "#/components/schemas/SharedLineImessageHealth"
+          },
           "lastName": {
             "type": "string"
           },
@@ -61615,6 +61618,9 @@
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
             "type": "string"
+          },
+          "whatsappHealth": {
+            "$ref": "#/components/schemas/SharedLineWhatsappHealth"
           }
         },
         "required": [
@@ -61841,6 +61847,92 @@
         ],
         "type": "object"
       },
+      "SharedLineHealthCause": {
+        "description": "The item that took another one down.",
+        "enum": [
+          "account",
+          "imessageOnPhoneNumber",
+          "photonSystemComponents"
+        ],
+        "type": "string"
+      },
+      "SharedLineHealthItem": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedLineHealthCause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The item that took this one down, or null when nothing else did."
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharedLineHealthItemStatus"
+          }
+        },
+        "required": [
+          "cause",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SharedLineHealthItemStatus": {
+        "description": "limited is only ever the account's: some iMessages to the line may not arrive. Treat a value you do not recognize as unknown.",
+        "enum": [
+          "available",
+          "limited",
+          "unavailable",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "SharedLineHealthStatus": {
+        "description": "available: everything works. degraded: messages still go through, but something is limited or down. unavailable: the line can't send or receive messages. unknown: Photon can't check the line right now, and it may still work. Treat a value you do not recognize as unknown.",
+        "enum": [
+          "available",
+          "degraded",
+          "unavailable",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "SharedLineImessageHealth": {
+        "additionalProperties": false,
+        "description": "Whether the assigned line works now. Present on an iMessage assignment until it is released. It follows the line within about a minute, and a change to it doesn't move updatedAt. account is the Apple account the line uses, and is unavailable when Apple restricted it. photonSystemComponents is the Photon services that run the line. imessageOnPhoneNumber is whether iMessage is active on the line's number. When any of the three is unavailable, nothing on the line works. sms covers SMS and RCS; sms and mms can be down on their own while iMessage works. When overallStatus is unavailable, releasing the assignment and creating it again assigns another line, if one is free.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "imessageOnPhoneNumber": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "mms": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "overallStatus": {
+            "$ref": "#/components/schemas/SharedLineHealthStatus"
+          },
+          "photonSystemComponents": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          },
+          "sms": {
+            "$ref": "#/components/schemas/SharedLineHealthItem"
+          }
+        },
+        "required": [
+          "account",
+          "imessageOnPhoneNumber",
+          "mms",
+          "overallStatus",
+          "photonSystemComponents",
+          "sms"
+        ],
+        "type": "object"
+      },
       "SharedLineInboundRequiredProblem": {
         "additionalProperties": {
           "$ref": "#/components/schemas/JsonValue"
@@ -61991,6 +62083,19 @@
           "status",
           "title",
           "type"
+        ],
+        "type": "object"
+      },
+      "SharedLineWhatsappHealth": {
+        "additionalProperties": false,
+        "description": "Whether WhatsApp works on the assigned line now. Present on a WhatsApp assignment until it is released. It follows the line within about a minute, and a change to it doesn't move updatedAt. When overallStatus is unavailable, releasing the assignment and creating it again assigns another line, if one is free.",
+        "properties": {
+          "overallStatus": {
+            "$ref": "#/components/schemas/SharedLineHealthStatus"
+          }
+        },
+        "required": [
+          "overallStatus"
         ],
         "type": "object"
       },
