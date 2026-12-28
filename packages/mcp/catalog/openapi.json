@@ -5658,6 +5658,18 @@
             "readOnly": true,
             "type": "string"
           },
+          "dispute": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BillingInvoiceDispute"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The card holder's dispute (chargeback) of this invoice's payment, or null without one or once one is won. Independent of status: a disputed invoice stays paid.",
+            "readOnly": true
+          },
           "dueAt": {
             "anyOf": [
               {
@@ -5736,6 +5748,20 @@
             "description": "Authenticated URL to download the invoice PDF once generated, or null.",
             "readOnly": true
           },
+          "repaymentAmountCents": {
+            "anyOf": [
+              {
+                "maximum": 9007199254740991,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Amount payable now for a lost dispute in cents, after refunds. Null when repayment is unavailable.",
+            "readOnly": true
+          },
           "status": {
             "$ref": "#/components/schemas/BillingInvoiceStatus",
             "readOnly": true
@@ -5759,6 +5785,7 @@
         "required": [
           "amountDueCents",
           "currency",
+          "dispute",
           "dueAt",
           "id",
           "issuedAt",
@@ -5768,6 +5795,7 @@
           "paymentActionRequired",
           "paymentFailed",
           "pdfUrl",
+          "repaymentAmountCents",
           "status",
           "subjects",
           "totalCents"
@@ -5775,6 +5803,19 @@
         "type": "object",
         "x-photon-resource": {
           "type": "billing.invoice"
+        }
+      },
+      "BillingInvoiceDispute": {
+        "enum": [
+          "open",
+          "lost",
+          "settled"
+        ],
+        "type": "string",
+        "x-enumDescriptions": {
+          "lost": "The dispute was lost: the payment went back to the card holder and the amount is not settled.",
+          "open": "The card holder disputed the payment, and the funds are held back until the bank decides.",
+          "settled": "The dispute was lost and has since been settled; nothing more is owed for it."
         }
       },
       "BillingInvoiceKind": {
@@ -5813,7 +5854,7 @@
           "draft": "Not issued yet; nothing is owed on it.",
           "not_due": "Issued and unpaid, and not past its due date.",
           "overdue": "Unpaid past its due date; it counts against the organization's standing.",
-          "paid": "Paid in full.",
+          "paid": "Paid in full. See dispute for a payment taken back since.",
           "processing": "A payment is settling at the provider, such as a bank debit.",
           "voided": "Cancelled; nothing is owed on it."
         }
@@ -40978,6 +41019,14 @@
           }
         ]
       },
+      "ListOrganizationInvoicesDispute": {
+        "enum": [
+          "open",
+          "lost",
+          "settled"
+        ],
+        "type": "string"
+      },
       "ListOrganizationInvoicesForbiddenProblem": {
         "oneOf": [
           {
@@ -69561,8 +69610,8 @@
         },
         "example": {
           "code": "TELEGRAM_PROVISION_IN_PROGRESS",
-          "operationId": "pho_opr_00000000000000000000000001",
-          "operationUrl": "/v1/projects/pho_prj_00000000000000000000000001/platforms/operations/pho_opr_00000000000000000000000001",
+          "operationId": "pho_opr_01h455vb4pex5vsknk084sn02q",
+          "operationUrl": "/v1/projects/pho_prj_01h455vb4pex5vsknk084sn02q/platforms/operations/pho_opr_01h455vb4pex5vsknk084sn02q",
           "status": 409,
           "title": "Telegram Provision In Progress",
           "type": "https://photon.codes/docs/problems/telegram-provision-in-progress"
@@ -129130,7 +129179,7 @@
     },
     "/v1/organizations/{organizationId}/billing/invoices": {
       "get": {
-        "description": "Lists the organization's invoices, newest first, leaving out those that charge nothing. One not yet issued has status draft. Pass subject to filter to the organization or a single project, and nextPageToken as pageToken to paginate. Does not make a payment.",
+        "description": "Lists the organization's invoices, newest first, leaving out those that charge nothing. One not yet issued has status draft. Pass subject to filter to the organization or a single project, dispute to filter by how a payment dispute stands, and nextPageToken as pageToken to paginate. Does not make a payment.",
         "operationId": "listOrganizationInvoices",
         "parameters": [
           {
@@ -129150,6 +129199,14 @@
             "schema": {
               "pattern": "^pho_org_[0-7][0-9a-hjkmnp-tv-z]{25}$",
               "type": "string"
+            }
+          },
+          {
+            "description": "Only the invoices whose payment dispute is open, lost or settled.",
+            "in": "query",
+            "name": "dispute",
+            "schema": {
+              "$ref": "#/components/schemas/ListOrganizationInvoicesDispute"
             }
           },
           {
@@ -130399,7 +130456,7 @@
     },
     "/v1/organizations/{organizationId}/billing/invoices/{invoiceId}/payment-sessions": {
       "post": {
-        "description": "Creates a hosted payment session URL for an unpaid invoice (or an authentication URL when a payment awaits customer 3DS confirmation). Pass {} to use the default return URL, or { returnUrl } to override it. Direct the customer to the returned url to complete payment.",
+        "description": "Creates a hosted payment session URL for an unpaid invoice (or an authentication URL when a payment awaits customer 3DS confirmation). For an invoice whose payment dispute the organization lost, the session pays the lost amount back, which settles the dispute. Pass {} to use the default return URL, or { returnUrl } to override it. Direct the customer to the returned url to complete payment.",
         "operationId": "createOrganizationInvoicePaymentSession",
         "parameters": [
           {
