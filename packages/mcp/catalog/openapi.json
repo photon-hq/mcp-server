@@ -6026,7 +6026,7 @@
         "type": "object"
       },
       "BillingOperationFailureCode": {
-        "description": "Stable provider-neutral failure code. BILLING_RESTRICTED means the payer is behind on payment and must settle overdue invoices before retrying.",
+        "description": "Stable provider-neutral failure code. BILLING_RESTRICTED means the payer is behind on payment and must settle overdue invoices before retrying. BILLING_PARTNER_MANAGED means the organization can't make this purchase in Photon because a partner manages its billing; adding a card does not change this.",
         "enum": [
           "PAYMENT_METHOD_REQUIRED",
           "PAYMENT_FAILED",
@@ -6034,6 +6034,7 @@
           "INVALID_TARGET",
           "PROMOTION_CODE_REJECTED",
           "BILLING_RESTRICTED",
+          "BILLING_PARTNER_MANAGED",
           "INTERNAL_ERROR"
         ],
         "type": "string"
@@ -6287,6 +6288,57 @@
           "model",
           "packageSize",
           "unitAmountCentsDecimal"
+        ],
+        "type": "object"
+      },
+      "BillingPartnerManagedProblem": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/JsonValue"
+        },
+        "example": {
+          "code": "BILLING_PARTNER_MANAGED",
+          "status": 409,
+          "title": "Billing Partner Managed",
+          "type": "https://photon.codes/docs/problems/billing-partner-managed"
+        },
+        "properties": {
+          "code": {
+            "const": "BILLING_PARTNER_MANAGED",
+            "type": "string"
+          },
+          "detail": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "remediation": {
+            "not": {}
+          },
+          "requestId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "status": {
+            "const": 409,
+            "type": "number"
+          },
+          "title": {
+            "const": "Billing Partner Managed",
+            "type": "string"
+          },
+          "type": {
+            "const": "https://photon.codes/docs/problems/billing-partner-managed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title",
+          "type"
         ],
         "type": "object"
       },
@@ -7325,12 +7377,14 @@
           "payment_method_required",
           "payment_method_not_accepted",
           "billing_not_ready",
-          "billing_restricted"
+          "billing_restricted",
+          "partner_managed"
         ],
         "type": "string",
         "x-enumDescriptions": {
           "billing_not_ready": "Organization billing is still initializing; retry shortly.",
           "billing_restricted": "Paid purchases are paused while the organization has overdue or disputed charges.",
+          "partner_managed": "This organization can't make purchases in Photon because a partner manages its billing. Adding a card does not change this.",
           "payment_method_not_accepted": "The card on file can't pay for purchases: it failed its security code check. Add another card.",
           "payment_method_required": "A card must be added on file before purchasing."
         }
@@ -9211,6 +9265,9 @@
           },
           {
             "$ref": "#/components/schemas/ProjectManagedProblem"
+          },
+          {
+            "$ref": "#/components/schemas/BillingPartnerManagedProblem"
           },
           {
             "$ref": "#/components/schemas/IdempotencyRequestInProgressProblem"
@@ -13604,6 +13661,9 @@
         "oneOf": [
           {
             "$ref": "#/components/schemas/FailedPreconditionProblem"
+          },
+          {
+            "$ref": "#/components/schemas/BillingPartnerManagedProblem"
           },
           {
             "$ref": "#/components/schemas/OrganizationInitializingProblem"
@@ -133743,7 +133803,7 @@
                 }
               }
             },
-            "description": "FAILED_PRECONDITION: Failed Precondition; ORGANIZATION_INITIALIZING: Organization Initializing; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
+            "description": "FAILED_PRECONDITION: Failed Precondition; BILLING_PARTNER_MANAGED: Billing Partner Managed; ORGANIZATION_INITIALIZING: Organization Initializing; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
@@ -188360,7 +188420,7 @@
     },
     "/v1/projects/{projectId}/billing/subscriptions/{subscriptionId}/change-plan": {
       "post": {
-        "description": "Changes the plan one of the project's subscriptions holds, redeeming promotionCode when given. Moving to a higher tier upgrades immediately; moving to a lower tier schedules a downgrade at period end. To leave a paid plan, change to the category's default plan (isDefault: true in listBillingPlans); to cancel a scheduledPlanChange, change to the plan currently held. Returns 202 Accepted with an ADS-0004 operation and a Location header to poll until succeeded or failed; replaying the request returns the same operation. Requires project:manage_billing. An Idempotency-Key header is optional; completed idempotency records are retained for at least 24 hours without sliding on retry. A project another service manages answers 409 PROJECT_MANAGED: change its plan through that service.",
+        "description": "Changes the plan one of the project's subscriptions holds, redeeming promotionCode when given. Moving to a higher tier upgrades immediately; moving to a lower tier schedules a downgrade at period end. To leave a paid plan, change to the category's default plan (isDefault: true in listBillingPlans); to cancel a scheduledPlanChange, change to the plan currently held. Returns 202 Accepted with an ADS-0004 operation and a Location header to poll until succeeded or failed; replaying the request returns the same operation. Requires project:manage_billing. An Idempotency-Key header is optional; completed idempotency records are retained for at least 24 hours without sliding on retry. A project another service manages answers 409 PROJECT_MANAGED: change its plan through that service. A plan change refused because a partner manages the organization's billing answers 409 BILLING_PARTNER_MANAGED.",
         "operationId": "changeProjectSubscriptionPlan",
         "parameters": [
           {
@@ -188696,7 +188756,7 @@
                 }
               }
             },
-            "description": "FAILED_PRECONDITION: Failed Precondition; ORGANIZATION_INITIALIZING: Organization Initializing; PROJECT_INITIALIZING: Project Initializing; PROJECT_MANAGED: Project Managed; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
+            "description": "FAILED_PRECONDITION: Failed Precondition; ORGANIZATION_INITIALIZING: Organization Initializing; PROJECT_INITIALIZING: Project Initializing; PROJECT_MANAGED: Project Managed; BILLING_PARTNER_MANAGED: Billing Partner Managed; IDEMPOTENCY_REQUEST_IN_PROGRESS: Idempotency Request In Progress",
             "headers": {
               "Deprecation": {
                 "$ref": "#/components/headers/Deprecation"
