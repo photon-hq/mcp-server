@@ -19407,7 +19407,7 @@
             "type": "string"
           },
           "reason": {
-            "type": "string"
+            "$ref": "#/components/schemas/EmailAdmissionEndedReason"
           },
           "recipients": {
             "items": {
@@ -19445,6 +19445,15 @@
           "type"
         ],
         "type": "object"
+      },
+      "EmailAdmissionEndedReason": {
+        "description": "Why the request ended without acceptance, and how to recover. admission_expired: its preparation ran out of time; submit a new request if the email is still needed. admission_rejected: Photon's sending checks rejected it before acceptance, before it reached the email provider; resolve the condition the problem's detail reports, then submit again. admission_context_changed: the project's payer, ownership or sender route changed while it was prepared; recheck them, then submit again. In every case the original Idempotency-Key stays bound to this final result and returns it again, so use a new key for a new attempt. More values may be added: treat one you do not know like the code alone.",
+        "enum": [
+          "admission_expired",
+          "admission_rejected",
+          "admission_context_changed"
+        ],
+        "type": "string"
       },
       "EmailComplaint": {
         "additionalProperties": false,
