@@ -68,6 +68,23 @@ above:
 Your client decides when to ask before running a tool. Keep approval on for
 tools that send messages, buy numbers or lines, or change and delete resources.
 
+## Hosted setup
+
+### Agent Foundation (a13n)
+
+Photon is listed as a built-in remote MCP preset in [Agent Foundation (a13n)](https://a13n.dev/integrations/#photon). Harness UI YAML configuration:
+
+```yaml
+schema_version: "2"
+kind: mcp_server
+id: mcp-photon
+name: Photon
+transport:
+  url: https://mcp.photon.codes/mcp
+  oauth:
+    registration: dcr
+```
+
 ## Local setup
 
 1. Create an Account Service Key (`pho_ask_...`) in the Photon dashboard.
