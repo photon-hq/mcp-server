@@ -22,6 +22,45 @@ const scopes = JSON.parse(
   await readFile(new URL("oauth-scopes.json", catalog), "utf8")
 );
 const { aggregate, excluded } = restrictToOauthScopes(openapi, scopes);
+
+// Remove this swap once both Projects avatar writes stably return AgentProfileAvatar in production.
+const avatar = aggregate.paths["/v1/projects/{projectId}/agent-profile/avatar"];
+for (const [method, operationId, description, responseDescription] of [
+  [
+    "put",
+    "commitAgentProfileAvatar",
+    "Commits an agent avatar previously uploaded through createAgentProfileAvatarUpload and returns only avatarUrl. Call this only after the direct multipart upload succeeds, using the uploadId from the same upload session. The service validates the temporary object's Project ownership, size, content type, image bytes, dimensions, encryption, and age before changing the agent profile. Retrying the active uploadId returns the same URL.",
+    "The committed agent avatar URL.",
+  ],
+  [
+    "delete",
+    "resetAgentProfileAvatar",
+    "Resets the agent avatar to the project's default planet image and returns only avatarUrl. The planet is generated from the project ID. Resetting an already-default avatar returns the same URL. To use a discarded custom avatar again, upload and commit it again. This does not change the account's personal profile picture.",
+    "The project's default agent avatar URL.",
+  ],
+]) {
+  const operation = avatar?.[method];
+  const success = operation?.responses?.[200];
+  const json = success?.content?.["application/json"];
+  if (
+    version === "2026-07-01" &&
+    operation?.operationId === operationId &&
+    json?.schema?.$ref === "#/components/schemas/AgentProfile"
+  ) {
+    aggregate.components.schemas.AgentProfileAvatar ??= {
+      additionalProperties: false,
+      properties: {
+        avatarUrl: { format: "uri", readOnly: true, type: "string" },
+      },
+      required: ["avatarUrl"],
+      type: "object",
+    };
+    json.schema = { $ref: "#/components/schemas/AgentProfileAvatar" };
+    success.description = responseDescription;
+    operation.description = description;
+  }
+}
+
 const compiled = compileRelease({
   aggregate,
   aggregateEtag: `"${createHash("sha256").update(bytes).digest("hex")}"`,
