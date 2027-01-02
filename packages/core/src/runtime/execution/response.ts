@@ -2,6 +2,7 @@ import type {
   CallToolResult,
   InputRequiredResult,
 } from "@modelcontextprotocol/server";
+import { idempotencyKeyResultField } from "../../idempotency.js";
 import { normalizeJsonMediaType } from "../../release.js";
 import { InvocationError, object } from "../invoke.js";
 import type { ActivatedRuntimeRelease } from "../runtime-release.js";
@@ -47,6 +48,84 @@ function errorContent(
 
 export function errorResult(code: string): CallToolResult {
   return errorContent("Request could not be completed.", { code });
+}
+
+/** @internal The result for a call that ended without a usable response. */
+export function failureResult(error: unknown): CallToolResult {
+  if (!(error instanceof InvocationError)) {
+    return errorResult("internal_tool_error");
+  }
+  if (error.code === "upstream_redirect_rejected" && error.upstream) {
+    return upstreamContractViolation(
+      error.upstream.status,
+      error.upstream.contentType,
+      "redirect"
+    );
+  }
+  return errorResult(
+    error.code === "invalid_path_parameter"
+      ? error.code
+      : "upstream_contract_violation"
+  );
+}
+
+// Whether the tool's listed output schema names the key field, at the top or
+// in one of its cases. A release compiled before the field existed doesn't.
+function declaresIdempotencyKey(
+  schema: Readonly<Record<string, unknown>>
+): boolean {
+  const cases = [schema.anyOf, schema.oneOf].flatMap((value) =>
+    Array.isArray(value) ? value : []
+  );
+  return [schema, ...cases].some((outcome) =>
+    Object.hasOwn(object(object(outcome).properties), idempotencyKeyResultField)
+  );
+}
+
+/**
+ * @internal A keyed call's result with the key it sent, so that an agent can
+ * retry with it: beside a success's status and data, or in an error's details.
+ * A finished result carries it only where the tool's output schema declares
+ * it, so a release compiled before the field existed keeps its results.
+ */
+export function withIdempotencyKey(
+  result: Result,
+  key: string,
+  execution: Pick<ExecutionPlan, "capability" | "validateOutput">
+): Result {
+  const details = object(result.structuredContent);
+  const reported = { ...details, [idempotencyKeyResultField]: key };
+  if (result.isError !== true) {
+    const pending =
+      "resultType" in result && result.resultType === "input_required";
+    const declared =
+      declaresIdempotencyKey(execution.capability.outputSchema) &&
+      execution.validateOutput(reported);
+    if (!(pending || declared)) {
+      return result;
+    }
+    return {
+      ...result,
+      content: [{ text: JSON.stringify(reported), type: "text" }],
+      structuredContent: reported,
+    } as Result;
+  }
+  // An error's text is its summary followed by its details (errorContent).
+  const [first] = (result as CallToolResult).content;
+  const prior = ` ${JSON.stringify(details)}`;
+  if (first?.type !== "text" || !first.text.endsWith(prior)) {
+    return result;
+  }
+  return {
+    ...result,
+    content: [
+      {
+        text: `${first.text.slice(0, -prior.length)} ${JSON.stringify(reported)}`,
+        type: "text",
+      },
+    ],
+    structuredContent: reported,
+  } as Result;
 }
 
 export function upstreamContractViolation(

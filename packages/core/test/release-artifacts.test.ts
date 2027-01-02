@@ -12,7 +12,6 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/server/validators/ajv";
 import { describe, expect, it } from "vitest";
 import { parseCommand } from "../src/bin/compile-release.js";
@@ -24,13 +23,13 @@ import { formatBundle } from "../src/compiler/release-artifacts/format.js";
 import {
   verifyBundleDirectory,
   writeBundle,
-  writeRuntimeModule,
 } from "../src/compiler/release-artifacts/index.js";
 import { prepareBundleVerification } from "../src/compiler/release-artifacts/verify.js";
 import { canonicalJson } from "../src/compiler/release-snapshot.js";
 import { activateRuntimeRelease } from "../src/runtime/runtime-release.js";
 import { compareUtf8 } from "../src/utf8.js";
 import { makeCompileInput } from "./fixtures.js";
+import { emitRuntimeRelease } from "./runtime-module.fixture.js";
 import { schemaValidationCases } from "./schema-validation.fixture.js";
 
 const checksumPattern = /^[a-f0-9]{64}$/u;
@@ -237,40 +236,6 @@ function asyncRelease(): CompiledRelease {
     },
   };
   return compileRelease(input);
-}
-
-interface RuntimePayload {
-  readonly privateCapabilities: readonly { readonly operationId: string }[];
-  readonly schemas: Record<
-    string,
-    {
-      readonly input: Record<string, unknown>;
-      readonly output: Record<string, unknown>;
-    }
-  >;
-  readonly tools: readonly { readonly name: string }[];
-}
-
-async function emitRuntimeRelease(release: CompiledRelease) {
-  const root = await mkdtemp(join(tmpdir(), "runtime-release-"));
-  const file = join(root, "runtime-release.ts");
-  try {
-    const identity = await writeRuntimeModule(release, file);
-    const emitted = (await import(
-      `${pathToFileURL(file).href}?checksum=${identity.checksum}`
-    )) as {
-      readonly default: RuntimePayload;
-      readonly runtimeReleaseChecksum: string;
-    };
-    const checksum = emitted.runtimeReleaseChecksum;
-    return {
-      checksum,
-      identity,
-      payload: emitted.default,
-    };
-  } finally {
-    await rm(root, { force: true, recursive: true });
-  }
 }
 
 describe("release bundle", () => {
